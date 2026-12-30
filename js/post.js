@@ -25,7 +25,7 @@ const quadGeo = new THREE.PlaneGeometry(2, 2);
 
 const brightMat = new THREE.ShaderMaterial({
  depthTest: false, depthWrite: false,
- uniforms: { tDiffuse: { value: hdrRT.texture }, uThresh: { value: 1.15 } },
+ uniforms: { tDiffuse: { value: hdrRT.texture }, uThresh: { value: 1.35 } },
  vertexShader: `varying vec2 vUv;void main(){vUv=uv;gl_Position=vec4(position,1.0);}`,
  fragmentShader: `
   uniform sampler2D tDiffuse; uniform float uThresh; varying vec2 vUv;

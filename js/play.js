@@ -70,7 +70,7 @@ collide=function(){
  const dx=(x1-x0)/steps,dz=(z1-z0)/steps;s.x=x0;s.z=z0;
  for(let st=1;st<=steps;st++){
   s.x+=dx;s.z+=dz;
-  for(const o of hard.slice())for(const smp of H.samples){
+  for(const o of hard.slice()){if(Math.abs(o.z-s.z)>H.halfL+o.r+4)continue;for(const smp of H.samples){
    const {lz,w,ax,az}=sampleAt(smp,sc,fx,fz,rx,rz),dx=s.x+ax-o.x,dz=s.z+az-o.z,d=Math.hypot(dx,dz),gap=o.r+w-d;
    if(gap<=0||d<.01)continue;
    const nx=dx/d,nz=dz/d,arm=az*nx-ax*nz,v=(s.vx+s.wy*az-(o.vx||0))*nx+(s.vz-s.wy*ax-(o.vz||0))*nz,om=o.om||1e8;
@@ -84,7 +84,7 @@ collide=function(){
     if(lz<0)s.pull+=side*hit*.003;else s.flood+=hit*.004;
     const scar=mk(boxG,scarMat,ship,side*H.halfB/sc*.94,.45,smp.length>2?smp[1]:smp[0]);scar.scale.set(.08,.35,1.1);scars.push(scar);
     if(o.t==='wood'){drop(o);break}}
-  }
+  }}
  }
  s.px=s.x;s.pz=s.z;
 };
@@ -119,13 +119,15 @@ step=function(dt){
  while(nextZ<s.z+230){row(nextZ);nextZ+=[52,46,40,35,30][level-1]}
  level=Math.min(5,(window.runLevel||startLevel)+Math.floor(Math.max(0,s.z)/500));
  for(const o of objs.slice()){
-  if(o.z<s.z-40){drop(o);continue}
+  if(o.z<s.z-220){drop(o);continue}
   if(!o.passed&&o.z<s.z-10){o.passed=true;if(o.half&&T>s.safe+3&&s.dmg<100){combo=Math.min(5,combo+.2);score+=10}}
   o.x+=o.vx*dt;o.z+=o.vz*dt;o.vx*=1-dt;o.vz*=1-dt;
   if(o.amp)o.x=o.x0+Math.sin(T*.8+o.ph)*o.amp;
   if(o.t==='gate')o.x=o.c+o.side*(o.half+3-6*Math.max(0,Math.sin(T*1.1)));
   if(o.t==='whirl'){const dx=o.x-s.x,dz=o.z-s.z,d=Math.hypot(dx,dz);o.mesh.rotation.y+=dt*2;if(d<20&&d>1){const k=(1-d/20)*4/Math.sqrt(P.m)*dt;s.vx+=(dx-dz)/d*k;s.vz+=(dz+dx)/d*k;s.wy+=k*.06}}
   o.mesh.position.set(o.x,wave(o.x,o.z)*(o.om<1e7?1:.2),o.z);
+  const inShadow=o.z>s.z-26&&o.z<s.z+26;
+  if(o.mesh._sh!==inShadow){o.mesh._sh=inShadow;o.mesh.traverse(m=>{if(m.isMesh)m.castShadow=inShadow})}
  }
  if(s.dmg>=100&&!over){over=true;if(score>best){best=score|0;try{localStorage.setItem('best',best)}catch(e){}}}
 };

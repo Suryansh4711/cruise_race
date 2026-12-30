@@ -49,7 +49,15 @@ function mesh(geo,color,x,y,z,parent){const m=new THREE.Mesh(geo,new THREE.MeshS
 const box=(a,b,c)=>new THREE.BoxGeometry(a,b,c);
 const ship=new THREE.Group();ship.rotation.order='YXZ';ship.name='ship';scene.add(ship);
 const hard=[],scars=[],smoke=[];
-for(let i=0;i<8;i++){const m=mesh(new THREE.SphereGeometry(1,6,5),0x333333,0,0,0,scene);m.material.transparent=true;m.material.opacity=.5;m.visible=false;smoke.push(m)}
+let smokePts=null,smokePos=null,smokeMat=null;
+{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d'),gr=g.createRadialGradient(32,32,2,32,32,30);
+gr.addColorStop(0,'rgba(255,255,255,0.95)');gr.addColorStop(0.45,'rgba(220,220,220,0.65)');gr.addColorStop(1,'rgba(255,255,255,0)');
+g.fillStyle=gr;g.fillRect(0,0,64,64);const stex=new THREE.CanvasTexture(c);
+const SN=18;smokePos=new Float32Array(SN*3).fill(-999);
+const sgeo=new THREE.BufferGeometry();sgeo.setAttribute('position',new THREE.BufferAttribute(smokePos,3));
+smokeMat=new THREE.PointsMaterial({map:stex,color:0x1b1e22,size:6.5,sizeAttenuation:true,transparent:true,opacity:0.82,depthWrite:false});
+smokePts=new THREE.Points(sgeo,smokeMat);smokePts.frustumCulled=false;smokePts.visible=false;scene.add(smokePts);
+for(let i=0;i<SN;i++)smoke.push({i})}
 function collide(){}
 
 const P={m:1,pow:1,drag:1,turn:1,armor:1,size:1};
@@ -122,7 +130,8 @@ function frame(now){
  // Speed-reactive FOV (62 idle -> 70 boost)
  const wantFov=(window.uiView==='play')?(62+Math.min(8,spdNow*.24+(keys.b&&s.thr>0?2.4:0))):62;
  if(Math.abs(cam.fov-wantFov)>.05){cam.fov+=(wantFov-cam.fov)*Math.min(1,dtFrame*5);cam.updateProjectionMatrix()}
- smoke.forEach((m,i)=>{const t=(T*.6+i/8)%1;m.visible=s.dmg>35&&s.sink<6;m.position.set(s.x-Math.sin(s.yaw)*3.8+t*winds[windI][1]*.6,s.y+4.5+t*9,s.z-Math.cos(s.yaw)*3.8);m.scale.setScalar(.5+t*2)});
+ const showSmoke=s.dmg>35&&s.sink<6;
+ if(smokePts){smokePts.visible=showSmoke;if(showSmoke){for(let i=0;i<smoke.length;i++){const t=(T*.55+i/smoke.length)%1;smokePos[i*3]=s.x-Math.sin(s.yaw)*2.5+t*winds[windI][1]*.45+Math.sin(T*2.3+i)*.45;smokePos[i*3+1]=s.y+2.6+t*8.0;smokePos[i*3+2]=s.z-Math.cos(s.yaw)*2.5+Math.cos(T*1.9+i)*.45}smokePts.geometry.attributes.position.needsUpdate=true}}
  $('dmg').value=s.dmg;
  const msg=s.dmg>=100?'Ship sunk. Press Restart.':'';if(msg!==hudMsg){$('msg').textContent=msg;hudMsg=msg}
  look.set(s.x+Math.sin(s.yaw)*9,2.2*scNow,s.z+Math.cos(s.yaw)*9);cam.lookAt(look);

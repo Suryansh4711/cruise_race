@@ -231,7 +231,7 @@ R.render = (sc, c) => {
  const useRefl = reflVal > 0 && gfx !== 'low';
  oceanU.uHasRefl.value = useRefl ? 1.0 : 0.0;
 
- const every = gfx === 'medium' ? 3 : (reflVal <= 0.4 ? 4 : 2);
+ const every = gfx === 'ultra' ? 2 : (reflVal <= 0.4 ? 4 : 3);
  if (useRefl && (rf++ % every) === 0) {
   const mc = OCEAN_SYS.reflCam;
   mc.copy(c);

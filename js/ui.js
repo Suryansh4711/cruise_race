@@ -39,19 +39,19 @@ const $=id=>document.getElementById(id);
 function show(id,on){$(id).classList.toggle('on',!!on)}
 function hideHud(h){for(const e of[$('hud'),$('menu'),$('sc'),$('flash'),...document.querySelectorAll('.pad'),map2])if(e)e.style.visibility=h?'hidden':''}
 function applyGfx(){
- const gfx=S.gfx,cap=gfx==='ultra'?1.75:gfx==='high'?1.5:gfx==='medium'?1.1:.85;
- const pr=gfx==='low'?.7:gfx==='medium'?.9:gfx==='ultra'?1.35:1.1;
- R.setPixelRatio(Math.min(cap,Math.min(devicePixelRatio,1.75)*Math.min(S.scale,1.35)*pr));
+ const gfx=S.gfx,cap=gfx==='ultra'?1.5:gfx==='high'?1.0:gfx==='medium'?.9:.8;
+ const pr=gfx==='low'?.7:gfx==='medium'?.85:gfx==='ultra'?1.25:1.0;
+ R.setPixelRatio(Math.min(cap,Math.min(devicePixelRatio,1.5)*Math.min(S.scale,1.15)*pr));
  R.shadowMap.enabled=S.shadow>0&&gfx!=='low';
  sun.castShadow=R.shadowMap.enabled;
  const map=gfx==='ultra'&&S.shadow>=1.2?1536:S.shadow>=.8?1024:512;
  if(sun.shadow.mapSize.x!==map){sun.shadow.mapSize.set(map,map);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
- const rs=!S.refl||gfx==='low'?128:gfx==='ultra'&&S.refl>=1.2?512:gfx==='high'&&S.refl>=.7?384:256;
+ const rs=!S.refl||gfx==='low'?128:gfx==='ultra'&&S.refl>=1.2?384:256;
  if(typeof rt!=='undefined')rt.setSize(rs,rs);
  if(window.OCEAN_SYS){
   OCEAN_SYS.setReflSize(rs);
   OCEAN_SYS.uniforms.uWaterQ.value=S.water;
-  OCEAN_SYS.setSeaDetail((gfx==='low'||gfx==='medium')?96:128);
+  OCEAN_SYS.setSeaDetail(gfx==='ultra'?128:gfx==='low'?64:96);
  }
  if(window.POST)POST.resize();
  if(window.SKY&&S.sky)SKY.setPreset(S.sky);

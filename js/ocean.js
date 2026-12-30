@@ -48,7 +48,8 @@ water.frustumCulled = false;
 const reflRT = new THREE.WebGLRenderTarget(384, 384, {
  minFilter: THREE.LinearFilter,
  magFilter: THREE.LinearFilter,
- format: THREE.RGBAFormat
+ format: THREE.RGBAFormat,
+ encoding: THREE.LinearEncoding
 });
 const reflCam = new THREE.PerspectiveCamera();
 const reflMat = new THREE.Matrix4();
@@ -162,13 +163,13 @@ water.material = new THREE.ShaderMaterial({
     (c - a) + (a - b - c + d) * u.x
    ) * du;
   }
-  // Lightweight sky reflection gradient (no cloud FBM per ocean pixel)
+  // Lightweight sky reflection gradient (attenuated for realistic maritime water contrast)
   vec3 fastSkyRefl(vec3 d, vec3 sunD){
    float h = clamp(d.y, 0.0, 1.0);
    float sunDot = max(dot(d, sunD), 0.0);
-   vec3 col = mix(uHorizon, uZenith, pow(max(h, 1e-4), 0.42));
+   vec3 col = mix(uHorizon * 0.62, uZenith * 0.85, pow(max(h, 1e-4), 0.48));
    float horizonFactor = pow(max(1.0 - h, 1e-4), 2.5);
-   col += uMie * pow(max(sunDot, 1e-4), 5.0) * (0.28 + 0.72 * horizonFactor) * uMieStrength;
+   col += uMie * pow(max(sunDot, 1e-4), 6.0) * (0.22 + 0.58 * horizonFactor) * uMieStrength;
    return col;
   }
 
@@ -178,15 +179,15 @@ water.material = new THREE.ShaderMaterial({
    vec3 V = toCam / max(dist, 1e-4);
    vec3 sunD = normalize(uSunDir);
 
-   // Distance-culled analytical ripple normals (skip detail completely when dist > 160)
+   // Distance-culled analytical ripple normals (skip detail completely when dist > 140)
    vec2 rGrad = vGrad;
-   if(dist < 160.0){
-    float detailFade = 1.0 - smoothstep(28.0, 160.0, dist);
+   if(dist < 140.0){
+    float detailFade = 1.0 - smoothstep(28.0, 140.0, dist);
     vec2 p1 = vWorldPos.xz * 0.34 + vec2(T * 0.24, T * 0.12);
     vec2 g = noiseGrad(p1) * 0.24;
-    if(uWaterQ > 0.6){
+    if(uWaterQ > 0.6 && dist < 60.0){
      vec2 p2 = vWorldPos.xz * 0.92 - vec2(T * 0.18, T * 0.42);
-     g += noiseGrad(p2) * 0.22;
+     g += noiseGrad(p2) * 0.22 * (1.0 - smoothstep(20.0, 60.0, dist));
     }
     rGrad += g * detailFade * clamp(uWaterQ, 0.4, 1.3);
    }
@@ -196,12 +197,12 @@ water.material = new THREE.ShaderMaterial({
    R.y = max(R.y, 0.02);
 
    float NdotV = max(dot(N, V), 0.0);
-   float fresnel = 0.02 + 0.98 * pow(max(1.0 - NdotV, 1e-4), 5.0);
+   float fresnel = 0.02 + 0.76 * pow(max(1.0 - NdotV, 1e-4), 5.0);
 
    float backLight = pow(max(dot(V, -sunD), 1e-4), 3.0);
-   float crestFactor = clamp(vCrest * 0.75 + 0.4, 0.0, 1.0);
-   float sss = crestFactor * (0.35 + 0.65 * backLight) * clamp(dot(N, sunD) * 0.5 + 0.5, 0.0, 1.0);
-   vec3 waterBody = mix(uDeepCol, uShallowCol, clamp(sss, 0.0, 1.0));
+   float crestFactor = clamp(vCrest * 0.75 + 0.35, 0.0, 1.0);
+   float sss = crestFactor * (0.32 + 0.68 * backLight) * clamp(dot(N, sunD) * 0.5 + 0.5, 0.0, 1.0);
+   vec3 waterBody = mix(uDeepCol * 0.75, uShallowCol * 0.9, clamp(sss, 0.0, 1.0));
 
    vec3 skyRefl = fastSkyRefl(R, sunD);
    vec3 reflCol = skyRefl;
@@ -209,16 +210,16 @@ water.material = new THREE.ShaderMaterial({
     vec4 projQ = uTM * vec4(vWorldPos.x, 0.0, vWorldPos.z, 1.0);
     if(projQ.w > 0.05){
      vec4 distorted = projQ + vec4(N.xz * projQ.w * 0.065, 0.0, 0.0);
-     vec3 planar = texture2DProj(uRefl, distorted).rgb;
+     vec3 planar = texture2DProj(uRefl, distorted).rgb * 0.68;
      vec2 ndc = distorted.xy / distorted.w;
      float edge = smoothstep(0.0, 0.08, ndc.x) * smoothstep(1.0, 0.92, ndc.x)
                 * smoothstep(0.0, 0.08, ndc.y) * smoothstep(1.0, 0.92, ndc.y);
-     reflCol = mix(skyRefl, planar, edge * 0.88);
+     reflCol = mix(skyRefl, planar, edge * 0.85);
     }
    }
 
-   float sunSpec = pow(max(dot(R, sunD), 1e-4), 480.0) * 14.0
-                 + pow(max(dot(R, sunD), 1e-4), 38.0) * 0.38 * uMieStrength;
+   float sunSpec = pow(max(dot(R, sunD), 1e-4), 520.0) * 14.0
+                 + pow(max(dot(R, sunD), 1e-4), 48.0) * 0.24 * uMieStrength;
    vec3 specCol = uMie * sunSpec;
 
    // Crest whitecaps + ship wake (culled beyond 140m or outside trail bounding box)
