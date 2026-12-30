@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cruise racing: sea trial</title>
+<meta name="description" content="Steer a ship through a buoy course on moving waves. Pick a vessel, then race with keys or touch buttons.">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/game.css?v=ui5">
+</head>
+<body>
+<div class="p" id="hud"><div id="spd">0.0 knots</div><div id="info"></div><div>Damage <meter id="dmg" min="0" max="100" low="40" high="70" optimum="0" value="0"></meter></div><div id="msg"></div><div>Arrows or WASD to steer, Space to boost</div></div>
+<div class="p" id="menu"><button id="wind">Wind: breeze</button><button id="reset">Restart</button></div>
+<div class="pad" style="left:10px"><button data-k="l">Left</button><button data-k="r">Right</button></div>
+<div class="pad" style="right:10px"><button data-k="b">Boost</button><button data-k="d">Reverse</button><button data-k="u">Ahead</button></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="js/GLTFLoader.js"></script>
+<script src="js/RGBELoader.js"></script>
+<script src="js/game.js"></script>
+<script src="js/fx.js"></script>
+<script src="js/play.js"></script>
+<script src="js/models.js"></script>
+<script src="js/ui.js"></script>
+</body>
+</html>

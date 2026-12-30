@@ -1,0 +1,38 @@
+Place files you download yourself in these folders. The game runs without them.
+Use CC0 / public-domain files only.
+
+assets/hdri/ocean.hdr
+  Ocean sky. Suggested: Poly Haven "Blue Lagoon"
+  https://polyhaven.com/a/blue_lagoon
+  Also download Three.js r128 RGBELoader.js into js/RGBELoader.js
+  https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/RGBELoader.js
+
+assets/models/
+  Optional replacement GLB ships. Suggested Kenney Watercraft Kit (CC0):
+  https://kenney-assets.itch.io/watercraft-kit
+  Name them:
+    speedboat.glb
+    patrol.glb
+    cargo.glb
+    yacht.glb
+    rescue.glb
+    military.glb
+    racing.glb
+  Also download Three.js r128 GLTFLoader.js into js/GLTFLoader.js
+  https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js
+
+assets/audio/ocean.wav
+  Looping ocean waves. Suggested: mildlyuseless ocean loop (CC0)
+  https://mildlyuseless.com/res/ambience-ocean-loop
+
+assets/audio/music.ogg
+  Optional menu music. Use a CC0 track only.
+
+assets/audio/engine.wav
+  Optional looping engine.
+
+assets/audio/hit.wav
+  Optional collision sound.
+
+assets/textures/
+  Optional extra hull or water maps. Not required.
