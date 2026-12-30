@@ -196,7 +196,8 @@ R.render = (sc, c) => {
    sp[i * 3 + 2] += q.z * dt;
   } else sp[i * 3 + 1] = -99;
  }
- const spawnCount = Math.min(8 * wq, v * 0.42 * wq);
+ const gfxEarly = (window.settings && settings.gfx) || 'high';
+ const spawnCount = gfxEarly === 'low' ? 0 : Math.min(8 * wq, v * 0.42 * wq);
  for (let k = 0; k < spawnCount && dt > 0; k++) {
   const i = si = (si + 1) % N;
   const side = Math.random() < 0.5 ? 1 : -1;
@@ -213,7 +214,7 @@ R.render = (sc, c) => {
  }
  sg.attributes.position.needsUpdate = true;
 
- const gfx = (window.settings && settings.gfx) || 'high';
+ const gfx = gfxEarly;
  const reflVal = window.settings ? settings.refl : 1;
  const useRefl = reflVal > 0 && gfx !== 'low';
  oceanU.uHasRefl.value = useRefl ? 1.0 : 0.0;

@@ -13,11 +13,20 @@ const WAVE_SPECS = [
 
 // Keep CPU buoyancy in sync with visual wave height
 window.wave = function(x, z) {
- let h = 0;
  const s = [0.55, 1.0, 1.85][windI];
- for (const w of WAVE_SPECS) {
-  h += w.a * s * Math.sin(w.x * x + w.z * z - w.w * T);
+ let rx = x, rz = z;
+ for (let it = 0; it < 2; it++) {
+  let dx = 0, dz = 0;
+  for (const w of WAVE_SPECS) {
+   const a = w.a * s, kmag = Math.max(Math.hypot(w.x, w.z), 1e-4);
+   const phase = w.x * rx + w.z * rz - w.w * T, c = Math.cos(phase), qa = w.q * a;
+   dx += qa * (w.x / kmag) * c * 0.45;
+   dz += qa * (w.z / kmag) * c * 0.45;
+  }
+  rx = x - dx; rz = z - dz;
  }
+ let h = 0;
+ for (const w of WAVE_SPECS) h += w.a * s * Math.sin(w.x * rx + w.z * rz - w.w * T);
  return h;
 };
 

@@ -57,15 +57,16 @@ ui.innerHTML=`<div id="flash" style="position:fixed;inset:0;pointer-events:none;
 function hurt(d){s.dmg=Math.min(100,s.dmg+d/P.armor);combo=1;$('flash').style.opacity=Math.min(1,d/25);s.shake=Math.min(2,d/12);if(d>15)s.stun=T+1.2}
 
 function hullNow(){const h=window.HULL&&HULL[cfg.ship],sc=ship.scale.x||1;return h?{halfL:h.halfL*sc,halfB:h.halfB*sc,samples:h.samples}:{halfL:6*P.size,halfB:2.6*P.size*(P.wid||1),samples:[-4.5,0,5].map(z=>[z,2.6])}}
+function sampleAt(smp,sc,fx,fz,rx,rz){const lx=(smp.length>2?smp[0]:0)*sc,lz=(smp.length>2?smp[1]:smp[0])*sc,w=(smp.length>2?smp[2]:smp[1])*sc;return{lx,lz,w,ax:rx*lx+fx*lz,az:rz*lx+fz*lz}}
 collide=function(){
- const fx=Math.sin(s.yaw),fz=Math.cos(s.yaw),m=MASS*P.m,I=1e6*P.m*P.size,H=hullNow();
+ const fx=Math.sin(s.yaw),fz=Math.cos(s.yaw),rx=fz,rz=-fx,m=MASS*P.m,I=1e6*P.m*P.size,H=hullNow(),sc=ship.scale.x||1;
  const x1=s.x,z1=s.z,x0=s.px??x1,z0=s.pz??z1,span=Math.hypot(x1-x0,z1-z0);
  const steps=Math.min(8,Math.max(1,Math.ceil(span/Math.max(.45,H.halfB*.45))));
  const dx=(x1-x0)/steps,dz=(z1-z0)/steps;s.x=x0;s.z=z0;
  for(let st=1;st<=steps;st++){
   s.x+=dx;s.z+=dz;
-  for(const o of hard.slice())for(const [lz0,w0] of H.samples){
-   const lz=lz0*(ship.scale.x||1),w=w0*(ship.scale.x||1),ax=fx*lz,az=fz*lz,dx=s.x+ax-o.x,dz=s.z+az-o.z,d=Math.hypot(dx,dz),gap=o.r+w-d;
+  for(const o of hard.slice())for(const smp of H.samples){
+   const {lz,w,ax,az}=sampleAt(smp,sc,fx,fz,rx,rz),dx=s.x+ax-o.x,dz=s.z+az-o.z,d=Math.hypot(dx,dz),gap=o.r+w-d;
    if(gap<=0||d<.01)continue;
    const nx=dx/d,nz=dz/d,arm=az*nx-ax*nz,v=(s.vx+s.wy*az-(o.vx||0))*nx+(s.vz-s.wy*ax-(o.vz||0))*nz,om=o.om||1e8;
    if(o.t==='barrel'){burst(o.x,o.z,90,11);s.vx+=nx*5/P.m;s.vz+=nz*5/P.m;s.wy+=arm*.06/P.m;hurt(22);drop(o);break}
@@ -76,7 +77,7 @@ collide=function(){
    if(v<-2&&T>s.safe){const hit=(v*v-4)*.2*(o.t?K[o.t][2]:1.2)*Math.min(1,.3+om/m),side=nx*fz-nz*fx<0?1:-1;
     s.safe=T+.6;hurt(hit);burst(s.x+ax-nx*w,s.z+az-nz*w,20+hit*2|0,-v*.6);s.wr+=side*.02*-v/P.m;s.list+=side*hit*.001;
     if(lz<0)s.pull+=side*hit*.003;else s.flood+=hit*.004;
-    const scar=mk(boxG,scarMat,ship,side*H.halfB/(ship.scale.x||1)*.94,.45,lz0);scar.scale.set(.08,.35,1.1);scars.push(scar);
+    const scar=mk(boxG,scarMat,ship,side*H.halfB/sc*.94,.45,smp.length>2?smp[1]:smp[0]);scar.scale.set(.08,.35,1.1);scars.push(scar);
     if(o.t==='wood'){drop(o);break}}
   }
  }
@@ -126,7 +127,7 @@ step=function(dt){
 
 let ang=2.4,zoom=28,lastT=0;
 addEventListener('pointermove',e=>{if(paused&&e.buttons&&e.target.tagName==='CANVAS')ang-=e.movementX*.01*((window.settings&&settings.cam)||1)});
-addEventListener('wheel',e=>{if(paused&&e.target.tagName==='CANVAS')zoom=Math.max(14,Math.min(50,zoom+e.deltaY*.02*((window.settings&&settings.cam)||1)))});
+addEventListener('wheel',e=>{if(paused&&e.target.tagName==='CANVAS')zoom=Math.max(14,Math.min(72,zoom+e.deltaY*.02*((window.settings&&settings.cam)||1)))});
 const prevDraw=R.render;let scTxt='';
 R.render=(sc,c)=>{const dt=Math.min(.05,T-lastT);lastT=T;
  for(let i=0;i<NP;i++){const q=pv[i];if(q.l>0){q.l-=dt;q.y-=9.81*dt;pp[i*3]+=q.x*dt;pp[i*3+1]+=q.y*dt;pp[i*3+2]+=q.z*dt}else pp[i*3+1]=-99}

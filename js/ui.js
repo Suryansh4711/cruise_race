@@ -8,13 +8,21 @@ if(S.shadow===true)S.shadow=1;if(S.shadow===false)S.shadow=0;if(S.refl===true)S.
 S.shadow=+S.shadow||0;S.refl=+S.refl||0;S.water=+S.water||1;
 const OPTIONS=['Flag','Fog lights','Nav lights','Radar gear','Antenna','Exhaust','Engine','Steering','Reinforced hull','Bumpers','Brakes','Stripes','Gloss finish','Matte finish','Metallic finish'];
 const FINISH=['Gloss finish','Matte finish','Metallic finish'];
+cfg.looks=cfg.looks||{};
+function rememberLook(){cfg.looks[cfg.ship]={paint:cfg.paint,custom:paints.Custom??null,on:[...cfg.on].filter(n=>OPTIONS.includes(n))}}
+function restoreLook(name){const L=cfg.looks[name];if(!L){cfg.paint='Factory';FINISH.forEach(n=>cfg.on.delete(n));cfg.on.delete('Stripes');return}
+ if(L.paint==='Custom'||L.paint in paints)cfg.paint=L.paint;
+ if(Number.isFinite(L.custom))paints.Custom=L.custom>>>0;
+ if(Array.isArray(L.on))cfg.on=new Set(L.on.filter(n=>OPTIONS.includes(n)))}
 function loadLoadout(){const d=store('loadout');if(!d||typeof d!=='object')return;
+ if(d.looks&&typeof d.looks==='object')cfg.looks=d.looks;
  if(SHIPS[d.ship])cfg.ship=d.ship;
  if(d.paint==='Custom'||d.paint in paints)cfg.paint=d.paint;
  if(Number.isFinite(d.custom))paints.Custom=d.custom>>>0;
  cfg.on=new Set((Array.isArray(d.on)?d.on:[]).filter(n=>OPTIONS.includes(n)));
- if(d.level>=1&&d.level<=5)startLevel=d.level|0}
-function saveLoadout(){save('loadout',{ship:cfg.ship,paint:cfg.paint,custom:paints.Custom??null,on:[...cfg.on],level:startLevel})}
+ if(d.level>=1&&d.level<=5)startLevel=d.level|0;
+ if(cfg.looks[cfg.ship])restoreLook(cfg.ship);else rememberLook()}
+function saveLoadout(){rememberLook();save('loadout',{ship:cfg.ship,paint:cfg.paint,custom:paints.Custom??null,on:[...cfg.on],level:startLevel,looks:cfg.looks})}
 loadLoadout();
 let screen='title',mode=store('mode')||'endless',tab='SHIPS',loadPct=0,menuShip=0;
 const ships=Object.keys(SHIPS);
@@ -39,6 +47,7 @@ function applyGfx(){
  if(sun.shadow.mapSize.x!==map){sun.shadow.mapSize.set(map,map);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
  const rs=!S.refl||gfx==='low'?128:S.refl>=1.4||gfx==='ultra'?768:S.refl>=.7?512:256;
  if(typeof rt!=='undefined')rt.setSize(rs,rs);
+ if(window.OCEAN_SYS){OCEAN_SYS.setReflSize(rs);OCEAN_SYS.uniforms.uWaterQ.value=S.water}
  if(window.POST)POST.resize();
  if(window.SKY&&S.sky)SKY.setPreset(S.sky);
 }
@@ -76,6 +85,7 @@ function yardHtml(){
   SHIPS:`<div class="row">${shipButtons()}</div><p>${cats[cfg.ship]} · ${cfg.ship}</p>${bars}`,
   PAINT:`<div class="row">${Object.keys(paints).map(n=>`<button data-a="paint" data-v="${n}" class="${n===cfg.paint?'on':''}">${n}</button>`).join('')}</div>
    <div class="row">${['Gloss finish','Matte finish','Metallic finish','Stripes'].map(n=>`<button data-a="on" data-v="${n}" class="${cfg.on.has(n)?'on':''}">${n}</button>`).join('')}</div>
+   <div class="row"><button data-a="resetLook" data-v="">Factory Reset</button></div>
    <label>Custom colour <input id="customPaint" type="color" value="#1d3a5c"></label>`,
   ACCESSORIES:`<div class="row">${['Flag','Fog lights','Nav lights','Radar gear','Antenna','Exhaust'].map(n=>`<button data-a="on" data-v="${n}" class="${cfg.on.has(n)?'on':''}">${n}</button>`).join('')}</div><p>Fitted gear appears on the ship preview.</p>`,
   UPGRADES:`<div class="row">${['Engine','Steering','Reinforced hull','Bumpers','Brakes'].map(n=>`<button data-a="on" data-v="${n}" class="${cfg.on.has(n)?'on':''}">${n}</button>`).join('')}</div>${bars}<p>Engine, steering, hull, bumpers and brakes change handling in the race.</p>`,
@@ -122,11 +132,17 @@ async function loadThen(next){
  screen='load';window.uiView='load';show('title',0);show('panel',0);show('load',1);hideHud(1);$('loadRetry').hidden=true;
  const tasks=[
   ['Initializing game engine',()=>{if(typeof THREE==='undefined')throw new Error('Three.js failed to load')}],
-  ['Loading environment assets',async()=>{if(!scene||!water)throw new Error('Scene missing');await window.HDRI}],
+  ['Loading environment assets',async()=>{if(!scene||!water)throw new Error('Scene missing');try{await window.HDRI}catch(e){console.warn(e)}}],
   ['Preparing ocean shaders',()=>{if(!water.material.fragmentShader)throw new Error('Ocean shader missing');water.material.needsUpdate=true}],
-  ['Loading ship models',async()=>{await window.SHIP_GLB;if(!window.SHIP_MODELS||!ships.every(n=>SHIP_MODELS[n]&&SHIP_MODELS[n].children.length>0))throw new Error('A ship model failed to load')}],
-  ['Preparing obstacle assets',()=>{if(!K.rock||!rockG||!KIT_MESH.buoy||!KIT_MESH.box)throw new Error('Obstacle kit missing')}],
-  ['Loading ocean audio',async()=>{await window.OCEAN_AUDIO}],
+  ['Loading ship models',async()=>{
+   const tick=()=>{const L=window.SHIP_LOAD;if(!L)return;const p=Math.round(30+50*(L.done/Math.max(1,L.total)));$('loadBar').style.width=p+'%';$('loadPct').textContent=p+'%';$('loadShip').textContent='Ships '+L.done+' / '+L.total};
+   tick();const iv=setInterval(tick,80);
+   try{await window.SHIP_GLB}finally{clearInterval(iv)}
+   if(!window.SHIP_MODELS||!ships.every(n=>SHIP_MODELS[n]&&SHIP_MODELS[n].children.length>0))throw new Error('A ship model failed to load');
+   if(window.SHIP_LOAD&&SHIP_LOAD.failed.length)$('loadTask').textContent='Some models used fallback: '+SHIP_LOAD.failed.join(', ');
+  }],
+  ['Preparing obstacle assets',()=>{if(!K.rock||!rockG)throw new Error('Obstacle kit missing')}],
+  ['Loading ocean audio',async()=>{try{await window.OCEAN_AUDIO}catch(e){console.warn(e)}}],
   ['Initializing physics',()=>{reset();if(!s)throw new Error('Physics state missing')}],
   ['Generating procedural course',()=>{cseed=1;rand=rng(cseed);row(60);objs.slice().forEach(drop)}],
   ['Preparing lighting and reflections',()=>{R.compile(scene,cam)}],
@@ -157,16 +173,18 @@ root.addEventListener('click',e=>{
  if(t.dataset.mode){mode=t.dataset.mode;save('mode',mode);openPanel('modes');return}
  if(t.dataset.tab){tab=t.dataset.tab;yardHtml();return}
  if(t.id==='setSail'){startAudio();return loadThen(playHud)}
- if(t.dataset.cam){const v=t.dataset.cam;if(v==='1'){ang=0;zoom=22}if(v==='2'){ang=Math.PI/2;zoom=22}if(v==='3'){ang=Math.PI;zoom=22}if(v==='4'){ang=2.4;zoom=38}if(v==='5'){ang=2.35;zoom=24}return}
+ if(t.dataset.cam){const v=t.dataset.cam,z=Math.max(1,(ship.scale&&ship.scale.x)||1);if(v==='1'){ang=0;zoom=22*z}if(v==='2'){ang=Math.PI/2;zoom=22*z}if(v==='3'){ang=Math.PI;zoom=22*z}if(v==='4'){ang=2.4;zoom=38*z}if(v==='5'){ang=2.35;zoom=24*z}return}
  if(t.dataset.set){const k=t.dataset.set;S[k]=t.dataset.v??(t.type==='checkbox'?+t.checked:+t.value);
   if(k==='gfx'){S.shadow=S.gfx==='low'?0:S.gfx==='medium'?.6:S.gfx==='ultra'?1.5:1;S.refl=S.gfx==='low'?0:S.gfx==='medium'?.5:S.gfx==='ultra'?1.5:1;S.water=S.gfx==='low'?.4:S.gfx==='medium'?.8:S.gfx==='ultra'?1.4:1;S.scale=S.gfx==='low'?.85:S.gfx==='ultra'?1.4:1.15}
   persist();openPanel('settings');return}
  if(t.id==='resume'){screen='play';window.uiView='play';paused=false;show('panel',0);hideHud(0);return}
  if(t.id==='again'){startAudio();return playHud()}
  if(t.id==='nextLeg'){window.leg=(window.leg||1)+1;window.runLevel=[1,3,5][window.leg-1]||5;playHud(false);window.modeT=window.champT||0;return}
- if(t.dataset.a){
+  if(t.dataset.a){
   const {a,v}=t.dataset;
-  if(a==='on'){if(FINISH.includes(v)){const had=cfg.on.has(v);FINISH.forEach(n=>cfg.on.delete(n));if(!had)cfg.on.add(v)}
+  if(a==='resetLook'){cfg.paint='Factory';FINISH.forEach(n=>cfg.on.delete(n));cfg.on.delete('Stripes');rememberLook()}
+  else if(a==='ship'){rememberLook();cfg.ship=v;restoreLook(v)}
+  else if(a==='on'){if(FINISH.includes(v)){const had=cfg.on.has(v);FINISH.forEach(n=>cfg.on.delete(n));if(!had)cfg.on.add(v)}
    else cfg.on[cfg.on.has(v)?'delete':'add'](v)}
   else if(a==='lv')startLevel=+v;
   else cfg[a]=v;
@@ -174,7 +192,7 @@ root.addEventListener('click',e=>{
  }
 });
 root.addEventListener('input',e=>{
- if(e.target.id==='customPaint'){paints.Custom=parseInt(e.target.value.slice(1),16);cfg.paint='Custom';apply();saveLoadout();tab='PAINT';yardHtml()}
+ if(e.target.id==='customPaint'){paints.Custom=parseInt(e.target.value.slice(1),16);cfg.paint='Custom';rememberLook();apply();saveLoadout();tab='PAINT';yardHtml()}
  if(e.target.dataset.set){S[e.target.dataset.set]=e.target.type==='checkbox'?+e.target.checked:+e.target.value;persist()}
 });
 addEventListener('keydown',e=>{
@@ -183,6 +201,7 @@ addEventListener('keydown',e=>{
  if(e.code==='Digit2'){ang=Math.PI/2;zoom=22}
  if(e.code==='Digit3'){ang=Math.PI;zoom=22}
  if(e.code==='Digit4'){ang=2.4;zoom=38}
+ if(e.code==='Digit5'){ang=2.35;zoom=24}
 });
 
 const nav=new THREE.Group(),ant=new THREE.Group(),exh=new THREE.Group(),rad=new THREE.Group();

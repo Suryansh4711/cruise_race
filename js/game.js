@@ -6,7 +6,7 @@ const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x9fd3e6);
 scene.fog=new THREE.Fog(0x9fd3e6,90,200);
 const cam=new THREE.PerspectiveCamera(62,1,.5,600);
-function size(){R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}
+function size(){R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix();if(window.POST)POST.resize()}
 addEventListener('resize',size);size();
 scene.add(new THREE.HemisphereLight(0xffffff,0x1b5a6e,.8));
 const sun=new THREE.DirectionalLight(0xfff1d0,.7);sun.position.set(40,60,20);scene.add(sun);

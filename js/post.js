@@ -143,6 +143,8 @@ window.POST = {
   // 2. Bloom pass (medium/high/ultra)
   const useBloom = gfx !== 'low';
   if (useBloom) {
+   const prevShadow = R.shadowMap.enabled;
+   R.shadowMap.enabled = false;
    quad.material = brightMat;
    R.setRenderTarget(bloomRT1);
    drawFn(postScene, postCam);
@@ -158,6 +160,7 @@ window.POST = {
    blurMat.uniforms.uDir.value.set(0.0, 1.0 / bh);
    R.setRenderTarget(bloomRT1);
    drawFn(postScene, postCam);
+   R.shadowMap.enabled = prevShadow;
   }
 
   // 3. Final composite to screen
