@@ -106,12 +106,12 @@ function step(dt){
 }
 
 const look=new THREE.Vector3(),want=new THREE.Vector3();
-let last=performance.now(),acc=0,first=true,hudSpd='',hudInfo='',hudMsg='';
+let last=performance.now(),acc=0,first=true,hudSpd='',hudInfo='',hudMsg='',camRoll=0;
 function frame(now){
- acc+=Math.min(.1,(now-last)/1000);last=now;
+ const dtFrame=Math.min(.1,(now-last)/1000);acc+=dtFrame;last=now;
  while(acc>=1/120){step(1/120);acc-=1/120}
  ship.position.set(s.x,s.y,s.z);ship.rotation.set(s.pitch,s.yaw,s.roll);
- const c=1400/192,ox=Math.round(s.x/c)*c,oz=Math.round(s.z/c)*c;
+ const segs=(window.OCEAN_SYS&&OCEAN_SYS.segs)||128,c=1400/segs,ox=Math.round(s.x/c)*c,oz=Math.round(s.z/c)*c;
  water.position.set(ox,0,oz);
  U.T.value=T;U.S.value=[.6,1,1.9][windI];
  const spdNow=Math.hypot(s.vx,s.vz),scNow=Math.max(.85,(ship.scale&&ship.scale.x)||1);
@@ -119,10 +119,17 @@ function frame(now){
  want.set(s.x-Math.sin(s.yaw)*camDist,camH,s.z-Math.cos(s.yaw)*camDist);
  if(first){cam.position.copy(want);first=false}else cam.position.lerp(want,Math.min(.35,.12*((window.settings&&settings.cam)||1)));
  dome.position.copy(cam.position);s.shake*=.9;cam.position.y+=Math.sin(T*60)*s.shake*.5;
+ // Speed-reactive FOV (62 idle -> 70 boost)
+ const wantFov=(window.uiView==='play')?(62+Math.min(8,spdNow*.24+(keys.b&&s.thr>0?2.4:0))):62;
+ if(Math.abs(cam.fov-wantFov)>.05){cam.fov+=(wantFov-cam.fov)*Math.min(1,dtFrame*5);cam.updateProjectionMatrix()}
  smoke.forEach((m,i)=>{const t=(T*.6+i/8)%1;m.visible=s.dmg>35&&s.sink<6;m.position.set(s.x-Math.sin(s.yaw)*3.8+t*winds[windI][1]*.6,s.y+4.5+t*9,s.z-Math.cos(s.yaw)*3.8);m.scale.setScalar(.5+t*2)});
  $('dmg').value=s.dmg;
  const msg=s.dmg>=100?'Ship sunk. Press Restart.':'';if(msg!==hudMsg){$('msg').textContent=msg;hudMsg=msg}
  look.set(s.x+Math.sin(s.yaw)*9,2.2*scNow,s.z+Math.cos(s.yaw)*9);cam.lookAt(look);
+ // Subtle camera bank/roll when turning at speed
+ const wantRoll=(window.uiView==='play')?(-s.rud*Math.min(1,spdNow/18)*.045):0;
+ camRoll+=(wantRoll-camRoll)*Math.min(1,dtFrame*6);
+ if(Math.abs(camRoll)>1e-4)cam.rotateZ(camRoll);
  const spd=(Math.hypot(s.vx,s.vz)*1.944).toFixed(1)+' knots';if(spd!==hudSpd){$('spd').textContent=spd;hudSpd=spd}
  const info='Engine '+Math.round(s.thr*100)+'%, wind '+winds[windI][1]+' m/s';if(info!==hudInfo){$('info').textContent=info;hudInfo=info}
  R.render(scene,cam);

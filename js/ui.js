@@ -2,7 +2,7 @@
 (()=>{
 const store=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-const S=Object.assign({gfx:'high',sky:'clear',shadow:1,refl:1,water:1,scale:1.25,master:1,music:.6,ocean:.7,engine:.7,fx:.8,steer:1,cam:1,keys:1},store('settings')||{});
+const S=Object.assign({gfx:'high',sky:'clear',shadow:1,refl:1,water:1,scale:1.25,fps:0,master:1,music:.6,ocean:.7,engine:.7,fx:.8,steer:1,cam:1,keys:1},store('settings')||{});
 window.settings=S;
 if(S.shadow===true)S.shadow=1;if(S.shadow===false)S.shadow=0;if(S.refl===true)S.refl=1;if(S.refl===false)S.refl=0;
 S.shadow=+S.shadow||0;S.refl=+S.refl||0;S.water=+S.water||1;
@@ -39,22 +39,27 @@ const $=id=>document.getElementById(id);
 function show(id,on){$(id).classList.toggle('on',!!on)}
 function hideHud(h){for(const e of[$('hud'),$('menu'),$('sc'),$('flash'),...document.querySelectorAll('.pad'),map2])if(e)e.style.visibility=h?'hidden':''}
 function applyGfx(){
- const gfx=S.gfx,pr=gfx==='low'?.7:gfx==='medium'?.9:gfx==='ultra'?1.35:1.1;
- R.setPixelRatio(Math.min(devicePixelRatio,S.scale)*pr);
+ const gfx=S.gfx,cap=gfx==='ultra'?1.75:gfx==='high'?1.5:gfx==='medium'?1.1:.85;
+ const pr=gfx==='low'?.7:gfx==='medium'?.9:gfx==='ultra'?1.35:1.1;
+ R.setPixelRatio(Math.min(cap,Math.min(devicePixelRatio,1.75)*Math.min(S.scale,1.35)*pr));
  R.shadowMap.enabled=S.shadow>0&&gfx!=='low';
  sun.castShadow=R.shadowMap.enabled;
- const map=S.shadow>=1.4||gfx==='ultra'?2048:S.shadow>=.8?1024:512;
+ const map=gfx==='ultra'&&S.shadow>=1.2?1536:S.shadow>=.8?1024:512;
  if(sun.shadow.mapSize.x!==map){sun.shadow.mapSize.set(map,map);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
- const rs=!S.refl||gfx==='low'?128:S.refl>=1.4||gfx==='ultra'?768:S.refl>=.7?512:256;
+ const rs=!S.refl||gfx==='low'?128:gfx==='ultra'&&S.refl>=1.2?512:gfx==='high'&&S.refl>=.7?384:256;
  if(typeof rt!=='undefined')rt.setSize(rs,rs);
- if(window.OCEAN_SYS){OCEAN_SYS.setReflSize(rs);OCEAN_SYS.uniforms.uWaterQ.value=S.water}
+ if(window.OCEAN_SYS){
+  OCEAN_SYS.setReflSize(rs);
+  OCEAN_SYS.uniforms.uWaterQ.value=S.water;
+  OCEAN_SYS.setSeaDetail((gfx==='low'||gfx==='medium')?96:128);
+ }
  if(window.POST)POST.resize();
  if(window.SKY&&S.sky)SKY.setPreset(S.sky);
 }
 const ocean=window.OCEAN=new Audio('assets/audio/ambience-ocean-loop.wav');
 ocean.loop=true;ocean.preload='auto';
-function applyAudio(){ocean.volume=Math.max(0,Math.min(1,S.master*S.ocean))}
-function startAudio(){applyAudio();if(ocean.paused)ocean.play().catch(()=>{})}
+function applyAudio(){ocean.volume=Math.max(0,Math.min(1,S.master*S.ocean));if(window.AUDIO)AUDIO.apply(S)}
+function startAudio(){if(window.AUDIO)AUDIO.unlock();applyAudio();if(ocean.paused)ocean.play().catch(()=>{})}
 addEventListener('pointerdown',startAudio);addEventListener('keydown',startAudio);
 window.OCEAN_AUDIO=new Promise((ok,no)=>{
  if(ocean.readyState>=3)return ok();
@@ -62,13 +67,7 @@ window.OCEAN_AUDIO=new Promise((ok,no)=>{
  ocean.addEventListener('error',()=>no(new Error('Ocean audio failed to load')),{once:true});
  ocean.load();
 });
-window.HDRI=typeof THREE.RGBELoader==='undefined'?Promise.reject(new Error('RGBELoader missing')):new Promise((ok,no)=>{
- new THREE.RGBELoader().setDataType(THREE.HalfFloatType).load('assets/hdri/blue_lagoon_4k.hdr',tex=>{
-  tex.mapping=THREE.EquirectangularReflectionMapping;
-  window.HDRI_TEX=tex;
-  ok(tex);
- },undefined,()=>no(new Error('HDRI failed to load')));
-});
+window.HDRI=Promise.resolve();
 function persist(){save('settings',S);applyGfx();applyAudio()}
 applyGfx();applyAudio();
 
@@ -106,12 +105,13 @@ function openPanel(kind){
   <label>Shadow quality <input data-set="shadow" type="range" min="0" max="1.5" step="0.1" value="${S.shadow}"></label>
   <label>Reflection quality <input data-set="refl" type="range" min="0" max="1.5" step="0.1" value="${S.refl}"></label>
   <label>Resolution scale <input data-set="scale" type="range" min="0.75" max="1.5" step="0.05" value="${S.scale}"></label>
-  <p>Ocean loop plays after the first click. Master and ocean sliders change its volume.</p>
+  <label><input data-set="fps" type="checkbox" ${S.fps?'checked':''}> Show FPS counter</label>
+  <p>Audio</p>
   <label>master <input data-set="master" type="range" min="0" max="1" step="0.05" value="${S.master}"></label>
   <label>ocean <input data-set="ocean" type="range" min="0" max="1" step="0.05" value="${S.ocean}"></label>
-  <label>music <input type="range" disabled> <small>unavailable: no music file</small></label>
-  <label>engine <input type="range" disabled> <small>unavailable: no engine file</small></label>
-  <label>effects <input type="range" disabled> <small>unavailable: no effects files</small></label>
+  <label>music <input data-set="music" type="range" min="0" max="1" step="0.05" value="${S.music}"></label>
+  <label>engine <input data-set="engine" type="range" min="0" max="1" step="0.05" value="${S.engine}"></label>
+  <label>effects <input data-set="fx" type="range" min="0" max="1" step="0.05" value="${S.fx}"></label>
   <p>Controls</p>
   <label>Steering sensitivity <input data-set="steer" type="range" min="0.5" max="1.8" step="0.05" value="${S.steer}"></label>
   <label>Camera sensitivity <input data-set="cam" type="range" min="0.5" max="1.8" step="0.05" value="${S.cam}"></label>
@@ -165,15 +165,25 @@ async function loadThen(next){
  }
 }
 
+function yardCam(v){
+ const h=window.HULL&&HULL[cfg.ship],sc=(ship.scale&&ship.scale.x)||1;
+ const fitZ=h?Math.max(20,h.halfL*sc*2.5):22*Math.max(1,sc);
+ if(v==='1'){ang=0;zoom=fitZ}
+ if(v==='2'){ang=Math.PI/2;zoom=fitZ}
+ if(v==='3'){ang=Math.PI;zoom=fitZ*1.08}
+ if(v==='4'){ang=2.4;zoom=Math.max(36,fitZ*1.5)}
+ if(v==='5'){ang=2.35;zoom=fitZ*1.08}
+}
 root.addEventListener('click',e=>{
  const t=e.target.closest('button'); if(!t)return;
+ if(window.AUDIO)AUDIO.click();
  if(t.dataset.go==='play')return loadThen(()=>openPanel('yard'));
  if(t.dataset.go==='yard')return loadThen(()=>openPanel('yard'));
  if(t.dataset.go){if(t.dataset.go==='title'){reset();return title()}return openPanel(t.dataset.go)}
  if(t.dataset.mode){mode=t.dataset.mode;save('mode',mode);openPanel('modes');return}
  if(t.dataset.tab){tab=t.dataset.tab;yardHtml();return}
  if(t.id==='setSail'){startAudio();return loadThen(playHud)}
- if(t.dataset.cam){const v=t.dataset.cam,z=Math.max(1,(ship.scale&&ship.scale.x)||1);if(v==='1'){ang=0;zoom=22*z}if(v==='2'){ang=Math.PI/2;zoom=22*z}if(v==='3'){ang=Math.PI;zoom=22*z}if(v==='4'){ang=2.4;zoom=38*z}if(v==='5'){ang=2.35;zoom=24*z}return}
+ if(t.dataset.cam){yardCam(t.dataset.cam);return}
  if(t.dataset.set){const k=t.dataset.set;S[k]=t.dataset.v??(t.type==='checkbox'?+t.checked:+t.value);
   if(k==='gfx'){S.shadow=S.gfx==='low'?0:S.gfx==='medium'?.6:S.gfx==='ultra'?1.5:1;S.refl=S.gfx==='low'?0:S.gfx==='medium'?.5:S.gfx==='ultra'?1.5:1;S.water=S.gfx==='low'?.4:S.gfx==='medium'?.8:S.gfx==='ultra'?1.4:1;S.scale=S.gfx==='low'?.85:S.gfx==='ultra'?1.4:1.15}
   persist();openPanel('settings');return}
@@ -197,11 +207,11 @@ root.addEventListener('input',e=>{
 });
 addEventListener('keydown',e=>{
  if(screen!=='yard')return;
- if(e.code==='Digit1'){ang=0;zoom=22}
- if(e.code==='Digit2'){ang=Math.PI/2;zoom=22}
- if(e.code==='Digit3'){ang=Math.PI;zoom=22}
- if(e.code==='Digit4'){ang=2.4;zoom=38}
- if(e.code==='Digit5'){ang=2.35;zoom=24}
+ if(e.code==='Digit1')yardCam('1');
+ if(e.code==='Digit2')yardCam('2');
+ if(e.code==='Digit3')yardCam('3');
+ if(e.code==='Digit4')yardCam('4');
+ if(e.code==='Digit5')yardCam('5');
 });
 
 const nav=new THREE.Group(),ant=new THREE.Group(),exh=new THREE.Group(),rad=new THREE.Group();
@@ -231,9 +241,24 @@ const RN=400,rp=new Float32Array(RN*3),rv=new Float32Array(RN);
 const rain=new THREE.Points(new THREE.BufferGeometry(),new THREE.PointsMaterial({color:0xa8c0c8,size:.12,transparent:true,opacity:.55}));
 rain.geometry.setAttribute('position',new THREE.BufferAttribute(rp,3));rain.frustumCulled=false;scene.add(rain);
 for(let i=0;i<RN;i++){rp[i*3]=(Math.random()-.5)*80;rp[i*3+1]=Math.random()*30;rp[i*3+2]=(Math.random()-.5)*80}
+const fpsEl=document.createElement('div');
+fpsEl.style.cssText='position:fixed;bottom:8px;right:10px;z-index:20;background:#04141ccc;color:#9ef5c8;font:700 14px monospace;padding:4px 8px;border-radius:4px;pointer-events:none;display:none';
+document.body.append(fpsEl);
+let fpsFrames=0,fpsLast=performance.now();
+window.__FPS_STATS={fps:0,ms:0};
 let flash=0;
 const baseRender=R.render;
 R.render=(sc,c)=>{
+ fpsFrames++;
+ const nowFps=performance.now(),elapsed=nowFps-fpsLast;
+ if(elapsed>=500){
+  const fps=Math.round(fpsFrames*1000/elapsed),ms=+(elapsed/fpsFrames).toFixed(1);
+  window.__FPS_STATS={fps,ms};
+  const showFps=!!(S.fps||/[?&]debug=1/.test(location.search));
+  fpsEl.style.display=showFps?'block':'none';
+  if(showFps)fpsEl.textContent=`${fps} FPS (${ms} ms)`;
+  fpsFrames=0;fpsLast=nowFps;
+ }
  if(screen==='title'||screen==='load'){
   const scShip=(ship.scale&&ship.scale.x)||1;
   const dist=22*Math.max(0.85,scShip);

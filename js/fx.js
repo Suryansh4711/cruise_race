@@ -174,10 +174,22 @@ R.render = (sc, c) => {
  const scShip = (ship.scale && ship.scale.x) || 1;
  const halfB = hData ? hData.halfB * scShip : 2.5;
  const halfL = hData ? hData.halfL * scShip : 8.5;
- if (v > 1.8 && Math.hypot(s.x - fx * halfL * 0.85 - trail[0].x, s.z - fz * halfL * 0.85 - trail[0].y) > 2.6) {
+ if (v > 1.8 && Math.hypot(s.x - fx * halfL * 0.85 - trail[0].x, s.z - fz * halfL * 0.85 - trail[0].y) > 3.8) {
   trail.pop();
   trail.unshift(new THREE.Vector3(s.x - fx * halfL * 0.85, s.z - fz * halfL * 0.85, 0.01));
  }
+ let minX = 1e6, minZ = 1e6, maxX = -1e6, maxZ = -1e6;
+ for (let i = 0; i < trail.length; i++) {
+  const pt = trail[i];
+  if (pt.z > 0 && pt.z < 6) {
+   if (pt.x < minX) minX = pt.x;
+   if (pt.x > maxX) maxX = pt.x;
+   if (pt.y < minZ) minZ = pt.y;
+   if (pt.y > maxZ) maxZ = pt.y;
+  }
+ }
+ if (minX <= maxX) oceanU.uTrailBox.value.set(minX - 10, minZ - 10, maxX + 10, maxZ + 10);
+ else oceanU.uTrailBox.value.set(1e6, 1e6, -1e6, -1e6);
 
  const wq = (window.settings && settings.water) || 1;
  oceanU.T.value = T;
@@ -219,7 +231,7 @@ R.render = (sc, c) => {
  const useRefl = reflVal > 0 && gfx !== 'low';
  oceanU.uHasRefl.value = useRefl ? 1.0 : 0.0;
 
- const every = (reflVal >= 1.4 || gfx === 'ultra') ? 1 : (reflVal <= 0.4 ? 4 : 2);
+ const every = gfx === 'medium' ? 3 : (reflVal <= 0.4 ? 4 : 2);
  if (useRefl && (rf++ % every) === 0) {
   const mc = OCEAN_SYS.reflCam;
   mc.copy(c);
@@ -256,6 +268,7 @@ R.render = (sc, c) => {
 
  cone.visible = spot.visible;
  POST.render(draw, sc, c);
+ if (window.AUDIO) AUDIO.updateEngine(s.thr, v, keys.b && s.thr > 0, paused);
  if ((mapTick++ & 1) === 0) drawMap();
 };
 

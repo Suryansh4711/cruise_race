@@ -180,7 +180,7 @@
     }).catch(err => bumpLoad(n, err)));
     jobs.push(loadGlb('buoy').then(root => { if (!window.KIT_MESH.buoy) window.KIT_MESH.buoy = fit(root, 2.2); bumpLoad('buoy') }).catch(err => bumpLoad('buoy', err)));
     jobs.push(loadGlb('cargo-container-a').then(root => { if (!window.KIT_MESH.box) window.KIT_MESH.box = fit(root, 4.2); bumpLoad('cargo-container-a') }).catch(err => bumpLoad('cargo-container-a', err)));
-    window.SHIP_GLB = Promise.all(jobs).then(() => { measureHulls(); apply() });
+    window.SHIP_GLB = Promise.all(jobs).then(() => { measureHulls(); apply(); if (window.markShared) markShared(); });
   }
   window.HULL = {};
   function localBox(g) { const b = new THREE.Box3(), v = new THREE.Vector3(); g.updateMatrixWorld(true); g.traverse(o => { if (!o.isMesh || !o.geometry) return; const p = o.geometry.attributes.position; for (let i = 0; i < p.count; i++) { v.fromBufferAttribute(p, i); o.localToWorld(v); ship.worldToLocal(v); b.expandByPoint(v) } }); return b }
@@ -215,7 +215,17 @@
     const key = shipName + ':' + hex + ':' + src.width + 'x' + src.height; if (!paintCache[key]) {
       const c = document.createElement('canvas'); c.width = src.width; c.height = src.height; const g = c.getContext('2d'); g.drawImage(src, 0, 0);
       const im = g.getImageData(0, 0, c.width, c.height), d = im.data, pr = (hex >> 16) & 255, pg = (hex >> 8) & 255, pb = hex & 255;
-      for (let i = 0; i < d.length; i += 4) { const r = d[i], gv = d[i + 1], b = d[i + 2], mx = Math.max(r, gv, b); if (mx < 42) continue; d[i] = Math.min(255, r * pr / 210 + 18); d[i + 1] = Math.min(255, gv * pg / 210 + 18); d[i + 2] = Math.min(255, b * pb / 210 + 18) }
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], gv = d[i + 1], b = d[i + 2], mx = Math.max(r, gv, b), mn = Math.min(r, gv, b);
+        const sat = mx > 0 ? (mx - mn) / mx : 0;
+        // Preserve dark trim/tires, near-white cabins, light-blue windows, and Cargo container accents
+        if (mx < 55) continue;
+        if (mn > 185 && (mx - mn) < 42) continue;
+        if (b > r + 25 && b > 190 && (mx - mn) < 110) continue;
+        if (shipName === 'Cargo ship' && sat > 0.45) continue;
+        if (gv > r + 35 && gv > b + 20) continue;
+        d[i] = Math.min(255, r * pr / 210 + 18); d[i + 1] = Math.min(255, gv * pg / 210 + 18); d[i + 2] = Math.min(255, b * pb / 210 + 18);
+      }
       g.putImageData(im, 0, 0); const tex = new THREE.CanvasTexture(c); tex.encoding = THREE.sRGBEncoding; tex.flipY = mat.userData.baseMap.flipY; tex.needsUpdate = true; paintCache[key] = tex
     }
     mat.map = paintCache[key]; mat.color.set(0xffffff); mat.needsUpdate = true

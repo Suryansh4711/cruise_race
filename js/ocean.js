@@ -1,4 +1,4 @@
-// Realistic Gerstner ocean, domain-warped normals, planar reflections, SSS, and dynamic wakes
+// Optimized Gerstner ocean, analytical gradient ripples, planar reflections, SSS, and culled wakes
 (()=>{
 // 4-wave directional spectrum: [dirX, dirZ, wavelength, amplitude, steepness]
 const WAVE_SPECS = [
@@ -30,22 +30,30 @@ window.wave = function(x, z) {
  return h;
 };
 
-// Upgrade sea geometry to cover horizon cleanly
+const SEA_SIZE = 1400;
+const seaGeos = {};
+function getSeaGeo(segs) {
+ if (!seaGeos[segs]) {
+  const g = new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE, segs, segs);
+  g.rotateX(-Math.PI / 2);
+  seaGeos[segs] = g;
+ }
+ return seaGeos[segs];
+}
 water.geometry.dispose();
-const SEA_SIZE = 1400, SEA_SEGS = 192;
-const seaGeo = new THREE.PlaneGeometry(SEA_SIZE, SEA_SIZE, SEA_SEGS, SEA_SEGS);
-seaGeo.rotateX(-Math.PI / 2);
-water.geometry = seaGeo;
+let currentSegs = 128;
+water.geometry = getSeaGeo(currentSegs);
 water.frustumCulled = false;
 
-const reflRT = new THREE.WebGLRenderTarget(512, 512, {
+const reflRT = new THREE.WebGLRenderTarget(384, 384, {
  minFilter: THREE.LinearFilter,
  magFilter: THREE.LinearFilter,
  format: THREE.RGBAFormat
 });
 const reflCam = new THREE.PerspectiveCamera();
 const reflMat = new THREE.Matrix4();
-const trail = Array.from({ length: 28 }, () => new THREE.Vector3(0, 0, 0));
+const TRAIL_LEN = 16;
+const trail = Array.from({ length: TRAIL_LEN }, () => new THREE.Vector3(0, 0, 0));
 
 const oceanUniforms = {
  T: { value: 0 },
@@ -53,13 +61,8 @@ const oceanUniforms = {
  uSunDir: SKY.uniforms.uSunDir,
  uZenith: SKY.uniforms.uZenith,
  uHorizon: SKY.uniforms.uHorizon,
- uCloudLit: SKY.uniforms.uCloudLit,
- uCloudShade: SKY.uniforms.uCloudShade,
  uMie: SKY.uniforms.uMie,
- uCloudCover: SKY.uniforms.uCloudCover,
- uCloudDensity: SKY.uniforms.uCloudDensity,
  uMieStrength: SKY.uniforms.uMieStrength,
- uTime: SKY.uniforms.uTime,
  uDeepCol: { value: new THREE.Color(0.008, 0.055, 0.11) },
  uShallowCol: { value: new THREE.Color(0.02, 0.22, 0.28) },
  uFogCol: { value: new THREE.Color(0x96c2d8) },
@@ -70,8 +73,9 @@ const oceanUniforms = {
  uHasRefl: { value: 1.0 },
  uTM: { value: reflMat },
  uTrail: { value: trail },
+ uTrailBox: { value: new THREE.Vector4(1e6, 1e6, -1e6, -1e6) },
  uShip: { value: new THREE.Vector4(0, 0, 0, 0) },
- uShipDim: { value: new THREE.Vector3(2.5, 8.5, 0) }, // halfB, halfL, rud
+ uShipDim: { value: new THREE.Vector3(2.5, 8.5, 0) },
  uWaterQ: { value: 1.0 },
  uToneMap: { value: 0.0 }
 };
@@ -119,12 +123,11 @@ water.material = new THREE.ShaderMaterial({
   }
  `,
  fragmentShader: `
-  uniform float T, S, uHasRefl, uFogDens, uWaterQ, uToneMap;
-  uniform float uCloudCover, uCloudDensity, uMieStrength, uTime;
-  uniform vec3 uSunDir, uZenith, uHorizon, uCloudLit, uCloudShade, uMie;
+  uniform float T, S, uHasRefl, uFogDens, uWaterQ, uToneMap, uMieStrength;
+  uniform vec3 uSunDir, uZenith, uHorizon, uMie;
   uniform vec3 uDeepCol, uShallowCol, uFogCol, uShipDim;
-  uniform vec4 uShip;
-  uniform vec3 uTrail[28];
+  uniform vec4 uShip, uTrailBox;
+  uniform vec3 uTrail[${TRAIL_LEN}];
   uniform sampler2D uRefl;
   uniform mat4 uTM;
 
@@ -132,21 +135,41 @@ water.material = new THREE.ShaderMaterial({
   varying vec2 vGrad;
   varying float vCrest;
 
-  ${SKY.GLSL}
-
-  float waveRipple(vec2 p, float octaves){
-   vec2 warp = vec2(
-    skyNoise(p * 0.09 + vec2(T * 0.04, -T * 0.02)),
-    skyNoise(p * 0.09 + vec2(-T * 0.03, T * 0.05) + 17.3)
-   ) * 2.2;
-   float h = skyNoise((p + warp) * 0.28 + vec2(T * 0.24, T * 0.12)) * 0.72;
-   if(octaves > 0.6){
-    h += skyNoise((p - warp * 0.7) * 0.82 - vec2(T * 0.18, T * 0.42)) * 0.26;
-   }
-   if(octaves > 1.0){
-    h += skyNoise(p * 2.35 + vec2(T * 0.55, -T * 0.38)) * 0.08;
-   }
-   return h;
+  float skyHash(vec2 p){
+   p = mod(p, 289.0);
+   return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);
+  }
+  float skyNoise(vec2 p){
+   vec2 i = floor(p), f = fract(p);
+   vec2 u = f * f * (3.0 - 2.0 * f);
+   return mix(
+    mix(skyHash(i), skyHash(i + vec2(1.0, 0.0)), u.x),
+    mix(skyHash(i + vec2(0.0, 1.0)), skyHash(i + vec2(1.0, 1.0)), u.x),
+    u.y
+   );
+  }
+  // Analytical 2D value-noise gradient (avoids 3-tap finite differences)
+  vec2 noiseGrad(vec2 p){
+   vec2 i = floor(p), f = fract(p);
+   vec2 u = f * f * (3.0 - 2.0 * f);
+   vec2 du = 6.0 * f * (1.0 - f);
+   float a = skyHash(i);
+   float b = skyHash(i + vec2(1.0, 0.0));
+   float c = skyHash(i + vec2(0.0, 1.0));
+   float d = skyHash(i + vec2(1.0, 1.0));
+   return vec2(
+    (b - a) + (a - b - c + d) * u.y,
+    (c - a) + (a - b - c + d) * u.x
+   ) * du;
+  }
+  // Lightweight sky reflection gradient (no cloud FBM per ocean pixel)
+  vec3 fastSkyRefl(vec3 d, vec3 sunD){
+   float h = clamp(d.y, 0.0, 1.0);
+   float sunDot = max(dot(d, sunD), 0.0);
+   vec3 col = mix(uHorizon, uZenith, pow(max(h, 1e-4), 0.42));
+   float horizonFactor = pow(max(1.0 - h, 1e-4), 2.5);
+   col += uMie * pow(max(sunDot, 1e-4), 5.0) * (0.28 + 0.72 * horizonFactor) * uMieStrength;
+   return col;
   }
 
   void main(){
@@ -155,43 +178,38 @@ water.material = new THREE.ShaderMaterial({
    vec3 V = toCam / max(dist, 1e-4);
    vec3 sunD = normalize(uSunDir);
 
-   // Distance-attenuated procedural normal perturbation
-   float detailFade = 1.0 - smoothstep(25.0, 260.0, dist);
-   float eps = 0.14 + dist * 0.004;
-   float h0 = waveRipple(vWorldPos.xz, uWaterQ);
-   float hx = waveRipple(vWorldPos.xz + vec2(eps, 0.0), uWaterQ);
-   float hz = waveRipple(vWorldPos.xz + vec2(0.0, eps), uWaterQ);
-   float bumpAmp = 0.55 * detailFade * clamp(uWaterQ, 0.4, 1.3);
-   vec2 rGrad = vGrad + vec2(hx - h0, hz - h0) / eps * bumpAmp;
+   // Distance-culled analytical ripple normals (skip detail completely when dist > 160)
+   vec2 rGrad = vGrad;
+   if(dist < 160.0){
+    float detailFade = 1.0 - smoothstep(28.0, 160.0, dist);
+    vec2 p1 = vWorldPos.xz * 0.34 + vec2(T * 0.24, T * 0.12);
+    vec2 g = noiseGrad(p1) * 0.24;
+    if(uWaterQ > 0.6){
+     vec2 p2 = vWorldPos.xz * 0.92 - vec2(T * 0.18, T * 0.42);
+     g += noiseGrad(p2) * 0.22;
+    }
+    rGrad += g * detailFade * clamp(uWaterQ, 0.4, 1.3);
+   }
    vec3 N = normalize(vec3(-rGrad.x, 1.0, -rGrad.y));
 
    vec3 R = reflect(-V, N);
    R.y = max(R.y, 0.02);
 
-   // Schlick Fresnel
    float NdotV = max(dot(N, V), 0.0);
    float fresnel = 0.02 + 0.98 * pow(max(1.0 - NdotV, 1e-4), 5.0);
 
-   // Subsurface scattering + depth-based water absorption
    float backLight = pow(max(dot(V, -sunD), 1e-4), 3.0);
    float crestFactor = clamp(vCrest * 0.75 + 0.4, 0.0, 1.0);
    float sss = crestFactor * (0.35 + 0.65 * backLight) * clamp(dot(N, sunD) * 0.5 + 0.5, 0.0, 1.0);
    vec3 waterBody = mix(uDeepCol, uShallowCol, clamp(sss, 0.0, 1.0));
 
-   // Sky reflection (analytical) + planar reflection (ships, obstacles, sky)
-   vec3 skyRefl = evalSky(
-    R, sunD, uZenith, uHorizon,
-    uCloudLit, uCloudShade, uMie,
-    uCloudCover, uCloudDensity, uMieStrength, uTime, 0.0
-   );
-
+   vec3 skyRefl = fastSkyRefl(R, sunD);
    vec3 reflCol = skyRefl;
    if(uHasRefl > 0.5){
     vec4 projQ = uTM * vec4(vWorldPos.x, 0.0, vWorldPos.z, 1.0);
     if(projQ.w > 0.05){
      vec4 distorted = projQ + vec4(N.xz * projQ.w * 0.065, 0.0, 0.0);
      vec3 planar = texture2DProj(uRefl, distorted).rgb;
-     // Blend planar reflection cleanly; avoid dark edge clipping
      vec2 ndc = distorted.xy / distorted.w;
      float edge = smoothstep(0.0, 0.08, ndc.x) * smoothstep(1.0, 0.92, ndc.x)
                 * smoothstep(0.0, 0.08, ndc.y) * smoothstep(1.0, 0.92, ndc.y);
@@ -199,59 +217,57 @@ water.material = new THREE.ShaderMaterial({
     }
    }
 
-   // Sun specular glints on water
    float sunSpec = pow(max(dot(R, sunD), 1e-4), 480.0) * 14.0
                  + pow(max(dot(R, sunD), 1e-4), 38.0) * 0.38 * uMieStrength;
    vec3 specCol = uMie * sunSpec;
 
-   // Foam: wave crests + ship hull contact + dynamic V-wake trail
+   // Crest whitecaps + ship wake (culled beyond 140m or outside trail bounding box)
    float foam = smoothstep(0.62, 1.05, vCrest / max(0.85 * S, 0.1)) * 0.55;
+   if(dist < 140.0){
+    vec2 rel = vWorldPos.xz - uShip.xy;
+    vec2 fwd = vec2(sin(uShip.z), cos(uShip.z));
+    vec2 right = vec2(fwd.y, -fwd.x);
+    float along = dot(rel, fwd);
+    float across = dot(rel, right);
+    float halfB = max(uShipDim.x, 1.0);
+    float halfL = max(uShipDim.y, 4.0);
+    float hullDist = length(vec2(across / (halfB * 1.15), (along - 0.5) / (halfL * 1.05)));
+    foam += (1.0 - smoothstep(0.0, 0.42, abs(hullDist - 1.0))) * (0.22 + min(uShip.w, 25.0) * 0.03);
 
-   // Ship hull contact & bow/stern wake
-   vec2 rel = vWorldPos.xz - uShip.xy;
-   vec2 fwd = vec2(sin(uShip.z), cos(uShip.z));
-   vec2 right = vec2(fwd.y, -fwd.x);
-   float along = dot(rel, fwd);
-   float across = dot(rel, right);
-   float halfB = max(uShipDim.x, 1.0);
-   float halfL = max(uShipDim.y, 4.0);
-   float hullDist = length(vec2(across / (halfB * 1.15), (along - 0.5) / (halfL * 1.05)));
-   float hullRing = (1.0 - smoothstep(0.0, 0.42, abs(hullDist - 1.0))) * (0.22 + min(uShip.w, 25.0) * 0.03);
-   foam += hullRing;
+    if(along < -halfL * 0.5 && uShip.w > 1.5){
+     float backD = -along - halfL * 0.5;
+     float wakeCone = abs(abs(across) - (halfB * 0.75 + backD * 0.28));
+     float vWake = (1.0 - smoothstep(0.0, 1.6 + backD * 0.06, wakeCone)) * exp(-backD * 0.045);
+     float propWash = (1.0 - smoothstep(0.0, halfB * 0.9 + backD * 0.08, abs(across))) * exp(-backD * 0.06);
+     foam += (vWake * 0.45 + propWash * 0.65) * clamp(uShip.w / 14.0, 0.0, 1.2);
+    }
 
-   // Kelvin V-wake & propeller wash behind stern
-   if(along < -halfL * 0.5 && uShip.w > 1.5){
-    float backD = -along - halfL * 0.5;
-    float wakeCone = abs(abs(across) - (halfB * 0.75 + backD * 0.28));
-    float vWake = (1.0 - smoothstep(0.0, 1.6 + backD * 0.06, wakeCone)) * exp(-backD * 0.045);
-    float propWash = (1.0 - smoothstep(0.0, halfB * 0.9 + backD * 0.08, abs(across))) * exp(-backD * 0.06);
-    float spdFactor = clamp(uShip.w / 14.0, 0.0, 1.2);
-    foam += (vWake * 0.45 + propWash * 0.65) * spdFactor;
-   }
-
-   // Persistent wake trail segments
-   for(int i = 0; i < 27; i++){
-    float age = uTrail[i].z;
-    if(age > 0.0 && age < 6.0){
-     vec2 a = uTrail[i].xy;
-     vec2 b = uTrail[i+1].xy;
-     vec2 ab = b - a;
-     float abLen2 = dot(ab, ab);
-     float seg = clamp(dot(vWorldPos.xz - a, ab) / max(abLen2, 0.01), 0.0, 1.0) * step(0.001, uTrail[i+1].z);
-     float dTrail = length(vWorldPos.xz - mix(a, b, seg));
-     float wTrail = halfB * 0.65 + age * 1.15;
-     foam += (1.0 - smoothstep(wTrail * 0.3, wTrail, dTrail)) * (1.0 - age / 6.0) * 0.32;
+    if(vWorldPos.x >= uTrailBox.x && vWorldPos.x <= uTrailBox.z && vWorldPos.z >= uTrailBox.y && vWorldPos.z <= uTrailBox.w){
+     for(int i = 0; i < ${TRAIL_LEN - 1}; i++){
+      float age = uTrail[i].z;
+      if(age > 0.0 && age < 6.0){
+       vec2 a = uTrail[i].xy;
+       vec2 b = uTrail[i+1].xy;
+       vec2 ab = b - a;
+       float abLen2 = dot(ab, ab);
+       float seg = clamp(dot(vWorldPos.xz - a, ab) / max(abLen2, 0.01), 0.0, 1.0) * step(0.001, uTrail[i+1].z);
+       float dTrail = length(vWorldPos.xz - mix(a, b, seg));
+       float wTrail = halfB * 0.65 + age * 1.15;
+       foam += (1.0 - smoothstep(wTrail * 0.3, wTrail, dTrail)) * (1.0 - age / 6.0) * 0.35;
+      }
+     }
     }
    }
 
-   float foamTex = skyFbm(vWorldPos.xz * 1.45 + vec2(T * 0.3, T * 0.2));
-   foam = clamp(foam * smoothstep(0.25, 0.72, foamTex + foam * 0.35), 0.0, 0.92);
+   if(foam > 0.01){
+    float foamTex = skyNoise(vWorldPos.xz * 1.45 + vec2(T * 0.3, T * 0.2));
+    foam = clamp(foam * smoothstep(0.25, 0.72, foamTex + foam * 0.35), 0.0, 0.92);
+   }
 
    vec3 col = mix(waterBody, reflCol, fresnel) + specCol * (1.0 - foam * 0.7);
    vec3 foamCol = mix(vec3(0.62, 0.72, 0.78), vec3(0.95, 0.98, 1.0), clamp(dot(N, sunD) * 0.5 + 0.5, 0.0, 1.0)) * (uMie * 0.25 + 0.75);
    col = mix(col, foamCol, foam);
 
-   // Distance atmospheric fog blending smoothly into sky horizon
    float fogFactor = 1.0 - exp(-dist * dist * uFogDens * uFogDens * 1.15);
    col = mix(col, uHorizon, clamp(fogFactor, 0.0, 1.0));
 
@@ -264,7 +280,6 @@ water.material = new THREE.ShaderMaterial({
  `
 });
 
-// Sync ocean colors when sky preset changes
 window.onSkyPresetChange = (key, p) => {
  oceanUniforms.uDeepCol.value.setRGB(...p.waterDeep);
  oceanUniforms.uShallowCol.value.setRGB(...p.waterShallow);
@@ -279,7 +294,16 @@ window.OCEAN_SYS = {
  reflCam,
  reflMat,
  trail,
- resetTrail: () => trail.forEach(t => t.set(0, 0, 0)),
+ get segs() { return currentSegs; },
+ setSeaDetail(segs) {
+  if (currentSegs === segs) return;
+  currentSegs = segs;
+  water.geometry = getSeaGeo(segs);
+ },
+ resetTrail: () => {
+  trail.forEach(t => t.set(0, 0, 0));
+  oceanUniforms.uTrailBox.value.set(1e6, 1e6, -1e6, -1e6);
+ },
  setReflSize: sz => reflRT.setSize(sz, sz)
 };
 })();

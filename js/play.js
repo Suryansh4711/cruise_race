@@ -29,9 +29,14 @@ function spawn(t,x,z,extra){const o={t,x,z,x0:x,r:K[t][0],om:K[t][1],vx:0,vz:0,p
 const sharedGeo=new Set([rockG,boxG,cylG,ringG]),sharedMat=new Set(Object.values(M));
 const scarMat=new THREE.MeshStandardMaterial({color:lin(0x1f1c1a),metalness:.3,roughness:.92});
 sharedMat.add(scarMat);
-function markShared(){if(!window.KIT_MESH)return;for(const k in KIT_MESH)KIT_MESH[k].traverse(x=>{if(x.geometry)sharedGeo.add(x.geometry);[].concat(x.material||[]).forEach(m=>m&&sharedMat.add(m))})}
-function drop(o){markShared();
+let sharedCached=false;
+function markShared(){
+ if(window.KIT_MESH)for(const k in KIT_MESH)KIT_MESH[k].traverse(x=>{if(x.geometry)sharedGeo.add(x.geometry);[].concat(x.material||[]).forEach(m=>m&&sharedMat.add(m))});
  if(window.SHIP_MODELS)for(const n in SHIP_MODELS)SHIP_MODELS[n].traverse(x=>{if(x.geometry)sharedGeo.add(x.geometry);[].concat(x.material||[]).forEach(m=>m&&sharedMat.add(m))});
+ sharedCached=true;
+}
+window.markShared=markShared;
+function drop(o){if(!sharedCached)markShared();
  scene.remove(o.mesh);o.mesh.traverse(n=>{if(!n.isMesh)return;
  if(n.geometry&&!sharedGeo.has(n.geometry))n.geometry.dispose();
  // obstacle clones share kit/procedural materials; only dispose maps an object owns
@@ -69,13 +74,13 @@ collide=function(){
    const {lz,w,ax,az}=sampleAt(smp,sc,fx,fz,rx,rz),dx=s.x+ax-o.x,dz=s.z+az-o.z,d=Math.hypot(dx,dz),gap=o.r+w-d;
    if(gap<=0||d<.01)continue;
    const nx=dx/d,nz=dz/d,arm=az*nx-ax*nz,v=(s.vx+s.wy*az-(o.vx||0))*nx+(s.vz-s.wy*ax-(o.vz||0))*nz,om=o.om||1e8;
-   if(o.t==='barrel'){burst(o.x,o.z,90,11);s.vx+=nx*5/P.m;s.vz+=nz*5/P.m;s.wy+=arm*.06/P.m;hurt(22);drop(o);break}
+   if(o.t==='barrel'){burst(o.x,o.z,90,11);if(window.AUDIO)AUDIO.boom();s.vx+=nx*5/P.m;s.vz+=nz*5/P.m;s.wy+=arm*.06/P.m;hurt(22);drop(o);break}
    const k=om/(om+m);s.x+=nx*gap*k;s.z+=nz*gap*k;if(o.om){o.x-=nx*gap*(1-k);o.z-=nz*gap*(1-k)}
    if(v>=0)continue;
    const J=-1.35*v/(1/m+arm*arm/I+1/om);
    s.vx+=J*nx/m;s.vz+=J*nz/m;s.wy+=J*arm/I;if(om<1e7){o.vx-=J*nx/om;o.vz-=J*nz/om}
    if(v<-2&&T>s.safe){const hit=(v*v-4)*.2*(o.t?K[o.t][2]:1.2)*Math.min(1,.3+om/m),side=nx*fz-nz*fx<0?1:-1;
-    s.safe=T+.6;hurt(hit);burst(s.x+ax-nx*w,s.z+az-nz*w,20+hit*2|0,-v*.6);s.wr+=side*.02*-v/P.m;s.list+=side*hit*.001;
+    s.safe=T+.6;hurt(hit);if(window.AUDIO)AUDIO.hit(Math.min(1.5,hit/14));burst(s.x+ax-nx*w,s.z+az-nz*w,20+hit*2|0,-v*.6);s.wr+=side*.02*-v/P.m;s.list+=side*hit*.001;
     if(lz<0)s.pull+=side*hit*.003;else s.flood+=hit*.004;
     const scar=mk(boxG,scarMat,ship,side*H.halfB/sc*.94,.45,smp.length>2?smp[1]:smp[0]);scar.scale.set(.08,.35,1.1);scars.push(scar);
     if(o.t==='wood'){drop(o);break}}
