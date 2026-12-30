@@ -111,16 +111,18 @@ function frame(now){
  acc+=Math.min(.1,(now-last)/1000);last=now;
  while(acc>=1/120){step(1/120);acc-=1/120}
  ship.position.set(s.x,s.y,s.z);ship.rotation.set(s.pitch,s.yaw,s.roll);
- const c=400/128,ox=Math.round(s.x/c)*c,oz=Math.round(s.z/c)*c;
+ const c=1400/192,ox=Math.round(s.x/c)*c,oz=Math.round(s.z/c)*c;
  water.position.set(ox,0,oz);
  U.T.value=T;U.S.value=[.6,1,1.9][windI];
- want.set(s.x-Math.sin(s.yaw)*27,11,s.z-Math.cos(s.yaw)*27);
+ const spdNow=Math.hypot(s.vx,s.vz),scNow=Math.max(.85,(ship.scale&&ship.scale.x)||1);
+ const camDist=(24+Math.min(7,spdNow*.22))*scNow,camH=(9.5+Math.min(2.5,spdNow*.08))*scNow;
+ want.set(s.x-Math.sin(s.yaw)*camDist,camH,s.z-Math.cos(s.yaw)*camDist);
  if(first){cam.position.copy(want);first=false}else cam.position.lerp(want,Math.min(.35,.12*((window.settings&&settings.cam)||1)));
  dome.position.copy(cam.position);s.shake*=.9;cam.position.y+=Math.sin(T*60)*s.shake*.5;
  smoke.forEach((m,i)=>{const t=(T*.6+i/8)%1;m.visible=s.dmg>35&&s.sink<6;m.position.set(s.x-Math.sin(s.yaw)*3.8+t*winds[windI][1]*.6,s.y+4.5+t*9,s.z-Math.cos(s.yaw)*3.8);m.scale.setScalar(.5+t*2)});
  $('dmg').value=s.dmg;
  const msg=s.dmg>=100?'Ship sunk. Press Restart.':'';if(msg!==hudMsg){$('msg').textContent=msg;hudMsg=msg}
- look.set(s.x+Math.sin(s.yaw)*8,2,s.z+Math.cos(s.yaw)*8);cam.lookAt(look);
+ look.set(s.x+Math.sin(s.yaw)*9,2.2*scNow,s.z+Math.cos(s.yaw)*9);cam.lookAt(look);
  const spd=(Math.hypot(s.vx,s.vz)*1.944).toFixed(1)+' knots';if(spd!==hudSpd){$('spd').textContent=spd;hudSpd=spd}
  const info='Engine '+Math.round(s.thr*100)+'%, wind '+winds[windI][1]+' m/s';if(info!==hudInfo){$('info').textContent=info;hudInfo=info}
  R.render(scene,cam);

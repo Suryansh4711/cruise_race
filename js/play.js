@@ -27,6 +27,8 @@ const vn=x=>{const i=Math.floor(x),f=x-i;return h1(i)+(h1(i+1)-h1(i))*f*f*(3-2*f
 const lane=z=>((vn(z/150)-.5)*1.4+(vn(z/61+40)-.5)*.4)*18*Math.min(1,Math.max(0,z-40)/120);
 function spawn(t,x,z,extra){const o={t,x,z,x0:x,r:K[t][0],om:K[t][1],vx:0,vz:0,ph:rand()*6,mesh:build(t),...extra};objs.push(o);if(t!=='whirl')hard.push(o);return o}
 const sharedGeo=new Set([rockG,boxG,cylG,ringG]),sharedMat=new Set(Object.values(M));
+const scarMat=new THREE.MeshStandardMaterial({color:lin(0x1f1c1a),metalness:.3,roughness:.92});
+sharedMat.add(scarMat);
 function markShared(){if(!window.KIT_MESH)return;for(const k in KIT_MESH)KIT_MESH[k].traverse(x=>{if(x.geometry)sharedGeo.add(x.geometry);[].concat(x.material||[]).forEach(m=>m&&sharedMat.add(m))})}
 function drop(o){markShared();
  if(window.SHIP_MODELS)for(const n in SHIP_MODELS)SHIP_MODELS[n].traverse(x=>{if(x.geometry)sharedGeo.add(x.geometry);[].concat(x.material||[]).forEach(m=>m&&sharedMat.add(m))});
@@ -74,7 +76,7 @@ collide=function(){
    if(v<-2&&T>s.safe){const hit=(v*v-4)*.2*(o.t?K[o.t][2]:1.2)*Math.min(1,.3+om/m),side=nx*fz-nz*fx<0?1:-1;
     s.safe=T+.6;hurt(hit);burst(s.x+ax-nx*w,s.z+az-nz*w,20+hit*2|0,-v*.6);s.wr+=side*.02*-v/P.m;s.list+=side*hit*.001;
     if(lz<0)s.pull+=side*hit*.003;else s.flood+=hit*.004;
-    scars.push(mk(rockG,M.wreck,ship,side*H.halfB/(ship.scale.x||1)*.9,.4,lz0));scars[scars.length-1].scale.set(.2,.5,.8);
+    const scar=mk(boxG,scarMat,ship,side*H.halfB/(ship.scale.x||1)*.94,.45,lz0);scar.scale.set(.08,.35,1.1);scars.push(scar);
     if(o.t==='wood'){drop(o);break}}
   }
  }
@@ -129,7 +131,7 @@ const prevDraw=R.render;let scTxt='';
 R.render=(sc,c)=>{const dt=Math.min(.05,T-lastT);lastT=T;
  for(let i=0;i<NP;i++){const q=pv[i];if(q.l>0){q.l-=dt;q.y-=9.81*dt;pp[i*3]+=q.x*dt;pp[i*3+1]+=q.y*dt;pp[i*3+2]+=q.z*dt}else pp[i*3+1]=-99}
  pg.attributes.position.needsUpdate=true;
- if(paused&&window.uiView!=='title'&&window.uiView!=='load'){c.position.set(s.x+Math.sin(ang)*zoom,zoom*.45,s.z+Math.cos(ang)*zoom);c.lookAt(s.x,0,s.z)}
+ if(paused&&window.uiView!=='title'&&window.uiView!=='load'){const elev=zoom>34?zoom*.78:zoom*.38;c.position.set(s.x+Math.sin(ang)*zoom,elev,s.z+Math.cos(ang)*zoom);c.lookAt(s.x,1.2,s.z)}
  $('flash').style.opacity*=.94;
  const near=!paused&&hard.some(o=>o.z>s.z&&o.z-s.z<30&&Math.abs(o.x-s.x)<o.r+3*P.size);
  $('sc').style.display=paused?'none':'';

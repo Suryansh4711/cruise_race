@@ -2,7 +2,7 @@
 (()=>{
 const store=k=>{try{return JSON.parse(localStorage.getItem(k)||'null')}catch(e){return null}};
 const save=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-const S=Object.assign({gfx:'high',shadow:1,refl:1,water:1,scale:1.25,master:1,music:.6,ocean:.7,engine:.7,fx:.8,steer:1,cam:1,keys:1},store('settings')||{});
+const S=Object.assign({gfx:'high',sky:'clear',shadow:1,refl:1,water:1,scale:1.25,master:1,music:.6,ocean:.7,engine:.7,fx:.8,steer:1,cam:1,keys:1},store('settings')||{});
 window.settings=S;
 if(S.shadow===true)S.shadow=1;if(S.shadow===false)S.shadow=0;if(S.refl===true)S.refl=1;if(S.refl===false)S.refl=0;
 S.shadow=+S.shadow||0;S.refl=+S.refl||0;S.water=+S.water||1;
@@ -37,8 +37,10 @@ function applyGfx(){
  sun.castShadow=R.shadowMap.enabled;
  const map=S.shadow>=1.4||gfx==='ultra'?2048:S.shadow>=.8?1024:512;
  if(sun.shadow.mapSize.x!==map){sun.shadow.mapSize.set(map,map);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null}}
- const rs=!S.refl||gfx==='low'?128:S.refl>=1.4||gfx==='ultra'?512:S.refl>=.7?384:192;
+ const rs=!S.refl||gfx==='low'?128:S.refl>=1.4||gfx==='ultra'?768:S.refl>=.7?512:256;
  if(typeof rt!=='undefined')rt.setSize(rs,rs);
+ if(window.POST)POST.resize();
+ if(window.SKY&&S.sky)SKY.setPreset(S.sky);
 }
 const ocean=window.OCEAN=new Audio('assets/audio/ambience-ocean-loop.wav');
 ocean.loop=true;ocean.preload='auto';
@@ -52,11 +54,10 @@ window.OCEAN_AUDIO=new Promise((ok,no)=>{
  ocean.load();
 });
 window.HDRI=typeof THREE.RGBELoader==='undefined'?Promise.reject(new Error('RGBELoader missing')):new Promise((ok,no)=>{
- new THREE.RGBELoader().load('assets/hdri/blue_lagoon_4k.hdr',tex=>{
+ new THREE.RGBELoader().setDataType(THREE.HalfFloatType).load('assets/hdri/blue_lagoon_4k.hdr',tex=>{
   tex.mapping=THREE.EquirectangularReflectionMapping;
-  scene.background=tex;
-  scene.environment=new THREE.PMREMGenerator(R).fromEquirectangular(tex).texture;
-  dome.visible=false;ok(tex);
+  window.HDRI_TEX=tex;
+  ok(tex);
  },undefined,()=>no(new Error('HDRI failed to load')));
 });
 function persist(){save('settings',S);applyGfx();applyAudio()}
@@ -81,7 +82,7 @@ function yardHtml(){
   PERFORMANCE:bars+`<p>Start level</p><div class="row">${[1,2,3,4,5].map(n=>`<button data-a="lv" data-v="${n}" class="${n===startLevel?'on':''}">${n}</button>`).join('')}</div>`
  }[tab];
  $('sheet').innerHTML=`<h2>${cfg.ship}</h2><div class="tabs">${['SHIPS','PAINT','ACCESSORIES','UPGRADES','PERFORMANCE'].map(n=>`<button data-tab="${n}" class="${n===tab?'on':''}">${n}</button>`).join('')}</div>
- ${body}<div class="foot"><button id="setSail">START GAME</button><button data-go="title">BACK TO MAIN MENU</button></div>
+ ${body}<div class="row"><button data-cam="1">Front</button><button data-cam="2">Side</button><button data-cam="3">Rear</button><button data-cam="4">Top</button><button data-cam="5">3/4</button></div><div class="foot"><button id="setSail">START GAME</button><button data-go="title">BACK TO MAIN MENU</button></div>
  <small>Drag the sea to rotate. Scroll to zoom. Front / side / rear / top: 1 2 3 4</small>`}
 
 function openPanel(kind){
@@ -89,6 +90,7 @@ function openPanel(kind){
  if(kind==='yard'){apply();yardHtml();return}
  if(kind==='modes'){$('sheet').innerHTML=`<h2>GAME MODES</h2>${[['endless','Endless Survival','Keep going as the course tightens.'],['trial','Time Trial','Reach 800 m before time runs out.'],['challenge','Obstacle Challenge','A denser, meaner lane.'],['roam','Free Roam','Sail with no obstacle clock.'],['champ','Championship','Three legs: levels 1, 3 and 5.']].map(([id,n,d])=>`<button data-mode="${id}" class="${mode===id?'on':''}">${n}</button><p>${d}</p>`).join('')}<div class="foot"><button data-go="title">BACK TO MAIN MENU</button></div>`;return}
  if(kind==='settings'){$('sheet').innerHTML=`<h2>SETTINGS</h2>
+  <p>Atmosphere &amp; Sky</p><div class="row">${[['clear','Clear'],['golden','Golden hour'],['sunset','Sunset'],['overcast','Overcast']].map(([id,lbl])=>`<button data-set="sky" data-v="${id}" class="${S.sky===id?'on':''}">${lbl}</button>`).join('')}</div>
   <p>Graphics</p><div class="row">${['low','medium','high','ultra'].map(n=>`<button data-set="gfx" data-v="${n}" class="${S.gfx===n?'on':''}">${n}</button>`).join('')}</div>
   <label>Water quality <input data-set="water" type="range" min="0.3" max="1.5" step="0.05" value="${S.water}"></label>
   <label>Shadow quality <input data-set="shadow" type="range" min="0" max="1.5" step="0.1" value="${S.shadow}"></label>
@@ -122,7 +124,7 @@ async function loadThen(next){
   ['Initializing game engine',()=>{if(typeof THREE==='undefined')throw new Error('Three.js failed to load')}],
   ['Loading environment assets',async()=>{if(!scene||!water)throw new Error('Scene missing');await window.HDRI}],
   ['Preparing ocean shaders',()=>{if(!water.material.fragmentShader)throw new Error('Ocean shader missing');water.material.needsUpdate=true}],
-  ['Loading ship models',async()=>{await window.SHIP_GLB;if(!window.SHIP_MODELS||!ships.every(n=>SHIP_MODELS[n]&&SHIP_MODELS[n].userData.glb))throw new Error('A ship model failed to load')}],
+  ['Loading ship models',async()=>{await window.SHIP_GLB;if(!window.SHIP_MODELS||!ships.every(n=>SHIP_MODELS[n]&&SHIP_MODELS[n].children.length>0))throw new Error('A ship model failed to load')}],
   ['Preparing obstacle assets',()=>{if(!K.rock||!rockG||!KIT_MESH.buoy||!KIT_MESH.box)throw new Error('Obstacle kit missing')}],
   ['Loading ocean audio',async()=>{await window.OCEAN_AUDIO}],
   ['Initializing physics',()=>{reset();if(!s)throw new Error('Physics state missing')}],
@@ -155,6 +157,7 @@ root.addEventListener('click',e=>{
  if(t.dataset.mode){mode=t.dataset.mode;save('mode',mode);openPanel('modes');return}
  if(t.dataset.tab){tab=t.dataset.tab;yardHtml();return}
  if(t.id==='setSail'){startAudio();return loadThen(playHud)}
+ if(t.dataset.cam){const v=t.dataset.cam;if(v==='1'){ang=0;zoom=22}if(v==='2'){ang=Math.PI/2;zoom=22}if(v==='3'){ang=Math.PI;zoom=22}if(v==='4'){ang=2.4;zoom=38}if(v==='5'){ang=2.35;zoom=24}return}
  if(t.dataset.set){const k=t.dataset.set;S[k]=t.dataset.v??(t.type==='checkbox'?+t.checked:+t.value);
   if(k==='gfx'){S.shadow=S.gfx==='low'?0:S.gfx==='medium'?.6:S.gfx==='ultra'?1.5:1;S.refl=S.gfx==='low'?0:S.gfx==='medium'?.5:S.gfx==='ultra'?1.5:1;S.water=S.gfx==='low'?.4:S.gfx==='medium'?.8:S.gfx==='ultra'?1.4:1;S.scale=S.gfx==='low'?.85:S.gfx==='ultra'?1.4:1.15}
   persist();openPanel('settings');return}
@@ -176,10 +179,10 @@ root.addEventListener('input',e=>{
 });
 addEventListener('keydown',e=>{
  if(screen!=='yard')return;
- if(e.code==='Digit1'){ang=Math.PI;zoom=22}
+ if(e.code==='Digit1'){ang=0;zoom=22}
  if(e.code==='Digit2'){ang=Math.PI/2;zoom=22}
- if(e.code==='Digit3'){ang=0;zoom=22}
- if(e.code==='Digit4'){ang=2.4;zoom=36}
+ if(e.code==='Digit3'){ang=Math.PI;zoom=22}
+ if(e.code==='Digit4'){ang=2.4;zoom=38}
 });
 
 const nav=new THREE.Group(),ant=new THREE.Group(),exh=new THREE.Group(),rad=new THREE.Group();
@@ -188,7 +191,8 @@ mk(boxG,new THREE.MeshBasicMaterial({color:0xff3333}),nav,-1.6,2.2,1).scale.set(
 mk(boxG,new THREE.MeshBasicMaterial({color:0x33ff66}),nav,1.6,2.2,1).scale.set(.2,.2,.2);
 mk(cylG,M.box,ant,0,5.4,-1).scale.set(.05,2.2,.05);
 mk(cylG,M.wreck,exh,.8,2.4,-3).scale.set(.25,1.1,.25);
-mk(boxG,M.box,rad,0,4.6,-.4).scale.set(1.4,.12,.25);
+mk(boxG,M.steel||M.box,rad,0,4.6,-.4).scale.set(1.4,.12,.25);
+mk(cylG,M.steel||M.box,rad,0,3.6,-.4).scale.set(.06,2,.06);
 const keepApply=apply;
 apply=function(){keepApply();
  nav.visible=cfg.on.has('Nav lights');ant.visible=cfg.on.has('Antenna');exh.visible=cfg.on.has('Exhaust');rad.visible=cfg.on.has('Radar gear');
@@ -198,7 +202,10 @@ window.fitGear=h=>{
  nav.position.set(0,deck,z);nav.children[0].position.set(-b*.9,0,L*.12);nav.children[1].position.set(b*.9,0,L*.12);
  ant.position.set(b*.15,y+.15,z-L*.2);ant.children[0].position.set(0,h.height*.18,0);ant.children[0].scale.set(.04,Math.max(.8,h.height*.35),.04);
  exh.position.set(b*.2,h.minY+h.height*.42,z-L*.72);exh.children[0].position.set(0,h.height*.12,0);
- rad.position.set(0,y+.08,z-L*.08);rad.children[0].position.set(0,0,0);rad.children[0].scale.set(Math.max(.8,b*.55),.08,.18);
+ const radZ=cfg.ship==='Cargo ship'?z-L*.6:z-L*.08;
+ const mastH=Math.max(.5,y+.08-deck);
+ rad.position.set(0,y+.08,radZ);rad.children[0].position.set(0,0,0);rad.children[0].scale.set(Math.max(.8,b*.55),.1,.2);
+ if(rad.children[1]){rad.children[1].position.set(0,-mastH/2,0);rad.children[1].scale.set(.06,mastH,.06)}
 };
 
 const RN=400,rp=new Float32Array(RN*3),rv=new Float32Array(RN);
@@ -208,12 +215,20 @@ for(let i=0;i<RN;i++){rp[i*3]=(Math.random()-.5)*80;rp[i*3+1]=Math.random()*30;r
 let flash=0;
 const baseRender=R.render;
 R.render=(sc,c)=>{
- if(screen==='title'||screen==='load'){c.position.set(Math.sin(T*.12)*26,8+Math.sin(T*.2),Math.cos(T*.12)*26);c.lookAt(0,1,8);ship.rotation.y=T*.15}
+ if(screen==='title'||screen==='load'){
+  const scShip=(ship.scale&&ship.scale.x)||1;
+  const dist=22*Math.max(0.85,scShip);
+  c.position.set(Math.sin(T*.14)*dist+4, 6.2+Math.sin(T*.32)*.45, Math.cos(T*.14)*dist+3);
+  c.lookAt(ship.position.x-3.2, ship.position.y+1.6, ship.position.z);
+  ship.rotation.y=T*.14;
+  ship.rotation.x=Math.sin(T*1.1)*.022;
+  ship.rotation.z=Math.cos(T*.85)*.028;
+ }
  if(S.gfx!=='low'){
   const storm=windI===2||mode==='challenge';
   rain.visible=storm;rain.position.copy(ship.position);
   if(storm){for(let i=0;i<RN;i++){rp[i*3+1]-=.7;if(rp[i*3+1]<0)rp[i*3+1]=28}rain.geometry.attributes.position.needsUpdate=true;
-   if(Math.random()<.004)flash=1; flash*=.85; R.toneMappingExposure=.85+flash*.8}
+   if(Math.random()<.004)flash=1; flash*=.85; R.toneMappingExposure=(window.SKY?SKY.getPresetData().exposure:1.05)+flash*.8}
  } else rain.visible=false;
  baseRender(sc,c);
 };
